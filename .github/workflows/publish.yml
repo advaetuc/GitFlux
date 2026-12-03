@@ -49,11 +49,11 @@ jobs:
       - name: Package VSIX
         run: npm run package
 
-      - name: Assert exact 11-file VSIX allowlist
+      - name: Assert exact 12-file VSIX allowlist
         run: |
           FILE_COUNT="$(npx vsce ls | grep -c .)"
           echo "Package file count: $FILE_COUNT"
-          test "$FILE_COUNT" = "11"
+          test "$FILE_COUNT" = "12"
 
       - name: Identify VSIX filename
         id: find-vsix

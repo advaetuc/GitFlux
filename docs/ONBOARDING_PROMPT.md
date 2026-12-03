@@ -41,5 +41,5 @@ Before completing your task, run the full verification gate:
 ```bash
 npm run build && npm run typecheck && npm run lint && npm run test:coverage && REQUIRE_SHELLS=bash,zsh,sh,fish,pwsh npm run test:shell && npm run package && npx vsce ls
 ```
-Ensure `npx vsce ls` contains strictly the 11 allowlisted distribution files.
+Ensure `npx vsce ls` contains strictly the 12 allowlisted distribution files.
 ```

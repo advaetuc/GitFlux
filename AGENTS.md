@@ -81,7 +81,7 @@ Always use these exact scripts. Do not introduce alternative build steps:
 | `npm run test:coverage` | Runs unit tests with v8 code coverage | `src/core/**` line coverage **≥ 95%** (currently 99.40%) |
 | `REQUIRE_SHELLS=bash,zsh,sh,fish,pwsh npm run test:shell` | Runs 18 hostile vectors on installed shells | 90 passed, 36 skipped on macOS/Linux |
 | `npm run package` | Builds and packages into production `.vsix` | Generates `gitflux-0.2.2.vsix` without git tags |
-| `npx vsce ls` | Lists all files that will be packaged into the VSIX | Exactly **11 files** (manifest, license, readme, dist) |
+| `npx vsce ls` | Lists all files that will be packaged into the VSIX | Exactly **12 files** (manifest, icon, license, readme, dist) |
 
 ---
 
@@ -172,4 +172,4 @@ Whenever you modify any code in this repository, run this exact sequence before 
 3. `npm run lint` — ESLint reports 0 warnings and 0 errors.
 4. `CI=true npm test` — All unit tests pass in CI simulation.
 5. `npm run test:coverage` — Core coverage remains ≥ 95%.
-6. `npx vsce ls` — Package file list contains only the 11 allowlisted files.
+6. `npx vsce ls` — Package file list contains only the 12 allowlisted files.

@@ -60,7 +60,7 @@ GitFlux is a high-reliability, zero-runtime-dependency VS Code extension that en
 ### Phase 4: Integration, Shell Matrix & Hardening
 - Implemented 18 hostile attack vectors in `test/shell-matrix/shellMatrix.test.ts` testing quotes, command substitutions, pipe injections, unicode, smart quotes, control characters, and trailing backslashes.
 - Supported `REQUIRE_SHELLS` verification for deterministic CI passes.
-- Confirmed `vsce package` outputs an allowlisted 11-file VSIX package.
+- Confirmed `vsce package` outputs an allowlisted 12-file VSIX package (including `resources/icon.png`).
 
 ### Phase 5: Optional HEAD Date Amender
 - Implemented non-destructive amending of the latest local commit per Blueprint §10 & §14.2:
