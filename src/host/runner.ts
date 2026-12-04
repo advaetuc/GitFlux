@@ -115,12 +115,45 @@ export function buildGitEnv(extraEnv?: Readonly<Record<string, string>>): Record
 /**
  * Runs git executable directly with argv array (never touches a shell).
  */
+function execDirect(
+  file: string,
+  argv: readonly string[],
+  options: RunGitOptions,
+  defaultTimeoutMs: number,
+): Promise<RunGitResult> {
+  return new Promise((resolve) => {
+    const execOptions: ExecFileOptionsWithStringEncoding & { shell: false } = {
+      cwd: options.cwd,
+      env: buildGitEnv(options.env),
+      timeout: options.timeoutMs ?? defaultTimeoutMs,
+      maxBuffer: 10 * 1024 * 1024,
+      windowsHide: true,
+      encoding: "utf8",
+      shell: false,
+      ...(options.signal ? { signal: options.signal } : {}),
+    };
+    const child = execFile(file, [...argv], execOptions, (err, stdout, stderr) => {
+      resolve({
+        ok: !err,
+        code: err ? (typeof err.code === "number" ? err.code : 1) : 0,
+        stdout: typeof stdout === "string" ? stdout : "",
+        stderr: typeof stderr === "string" ? stderr : "",
+        killed: Boolean(err && (err.killed || err.signal === "SIGTERM")),
+      });
+    });
+    if (options.stdin && child.stdin) {
+      child.stdin.on("error", () => {});
+      child.stdin.write(options.stdin, "utf8");
+      child.stdin.end();
+    }
+  });
+}
+
 export function runGit(
   gitPath: string,
   argv: readonly string[],
   options: RunGitOptions,
 ): Promise<RunGitResult> {
-  // Refuse git.path ending in .cmd or .bat (§8.1)
   const lower = gitPath.toLowerCase();
   if (lower.endsWith(".cmd") || lower.endsWith(".bat")) {
     return Promise.resolve({
@@ -130,47 +163,7 @@ export function runGit(
       stderr: "Refused to run batch script wrapper (.cmd/.bat). Please configure git.path to point to git.exe directly.",
     });
   }
-
-  return new Promise((resolve) => {
-    const execOptions: ExecFileOptionsWithStringEncoding = {
-      cwd: options.cwd,
-      env: buildGitEnv(options.env),
-      timeout: options.timeoutMs ?? 120_000,
-      maxBuffer: 10 * 1024 * 1024, // 10 MB
-      windowsHide: true,
-      encoding: "utf8",
-    };
-
-    if (options.signal) {
-      execOptions.signal = options.signal;
-    }
-
-    const child = execFile(gitPath, [...argv], execOptions, (err, stdout, stderr) => {
-      const outStr = typeof stdout === "string" ? stdout : "";
-      const errStr = typeof stderr === "string" ? stderr : "";
-      const exitCode = err ? (typeof err.code === "number" ? err.code : 1) : 0;
-      const isTimeout = Boolean(err && (err.killed || err.signal === "SIGTERM"));
-
-      resolve({
-        ok: !err,
-        code: exitCode,
-        stdout: outStr,
-        stderr: errStr,
-        killed: isTimeout,
-      });
-    });
-
-    if (options.stdin && child.stdin) {
-      child.stdin.on("error", (e: NodeJS.ErrnoException) => {
-        // Safely ignore EPIPE if git closes stdin early
-        if (e.code !== "EPIPE") {
-          // ignore
-        }
-      });
-      child.stdin.write(options.stdin, "utf8");
-      child.stdin.end();
-    }
-  });
+  return execDirect(gitPath, argv, options, 120_000);
 }
 
 /**
@@ -279,44 +272,7 @@ export function runExecutable(
     });
   }
 
-  return new Promise((resolve) => {
-    const execOptions: ExecFileOptionsWithStringEncoding & { shell: false } = {
-      cwd: options.cwd,
-      env: buildGitEnv(options.env),
-      timeout: options.timeoutMs ?? 30_000,
-      maxBuffer: 10 * 1024 * 1024,
-      windowsHide: true,
-      encoding: "utf8",
-      shell: false,
-    };
-
-    if (options.signal) {
-      execOptions.signal = options.signal;
-    }
-
-    const child = execFile(resolved, [...argv], execOptions, (err, stdout, stderr) => {
-      const outStr = typeof stdout === "string" ? stdout : "";
-      const errStr = typeof stderr === "string" ? stderr : "";
-      const exitCode = err ? (typeof err.code === "number" ? err.code : 1) : 0;
-      const isTimeout = Boolean(err && (err.killed || err.signal === "SIGTERM"));
-
-      resolve({
-        ok: !err,
-        code: exitCode,
-        stdout: outStr,
-        stderr: errStr,
-        killed: isTimeout,
-      });
-    });
-
-    if (options.stdin && child.stdin) {
-      child.stdin.on("error", () => {
-        // Ignore EPIPE if child closes stdin early
-      });
-      child.stdin.write(options.stdin, "utf8");
-      child.stdin.end();
-    }
-  });
+  return execDirect(resolved, argv, options, 30_000);
 }
 
 /**
@@ -365,6 +321,51 @@ export function mapPushError(error: unknown): { code: ErrorCode; fallback?: "sen
 }
 
 export type StepEmitter = (step: RunStepId, status: "start" | "ok" | "fail") => void;
+
+async function runCommitWithRetry(
+  gitPath: string,
+  cwd: string,
+  step: { readonly argv: readonly string[]; readonly stdin?: string; readonly env?: Record<string, string> },
+  signal?: AbortSignal,
+): Promise<RunGitResult> {
+  let res = await runGit(gitPath, step.argv, { cwd, stdin: step.stdin, env: step.env, signal });
+  if (!res.ok && /index\.lock/i.test(res.stderr)) {
+    await new Promise((r) => setTimeout(r, 300));
+    res = await runGit(gitPath, step.argv, { cwd, stdin: step.stdin, env: step.env, signal });
+  }
+  return res;
+}
+
+async function verifyHeadDate(
+  gitPath: string,
+  cwd: string,
+  verifyStep: { readonly argv: readonly string[] } | undefined,
+  ts: { readonly epochSeconds: number; readonly offsetMinutes: number },
+  emit: StepEmitter,
+): Promise<{ commitSha: string; verified: boolean }> {
+  let verified = false;
+  let commitSha = "";
+  if (verifyStep) {
+    emit("verify", "start");
+    const vRes = await runGit(gitPath, verifyStep.argv, { cwd });
+    const parsed = vRes.ok ? parseVerifyOutput(vRes.stdout) : undefined;
+    if (parsed) {
+      commitSha = parsed.sha;
+      const abs = Math.abs(ts.offsetMinutes);
+      const off = `${ts.offsetMinutes >= 0 ? "+" : "-"}${String(Math.floor(abs / 60)).padStart(2, "0")}${String(abs % 60).padStart(2, "0")}`;
+      verified =
+        parsed.author.epoch === ts.epochSeconds &&
+        parsed.author.offset === off &&
+        parsed.committer.epoch === ts.epochSeconds &&
+        parsed.committer.offset === off;
+    }
+    emit("verify", verified ? "ok" : "fail");
+  }
+  if (!commitSha) {
+    commitSha = (await runGit(gitPath, ["rev-parse", "HEAD"], { cwd })).stdout.trim();
+  }
+  return { commitSha, verified };
+}
 
 /**
  * Executes a CommitPlan assuming the caller already holds the per-repo mutex (AM-24).
@@ -432,24 +433,7 @@ export async function executePlanLocked(
     }
 
     emit("commit", "start");
-    let commitRes = await runGit(gitPath, commitStep.argv, {
-      cwd,
-      stdin: commitStep.stdin,
-      env: commitStep.env,
-      signal,
-    });
-
-    // Retry once after 300 ms on index.lock contention (§9.1)
-    if (!commitRes.ok && /index\.lock/i.test(commitRes.stderr)) {
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      commitRes = await runGit(gitPath, commitStep.argv, {
-        cwd,
-        stdin: commitStep.stdin,
-        env: commitStep.env,
-        signal,
-      });
-    }
-
+    const commitRes = await runCommitWithRetry(gitPath, cwd, commitStep, signal);
     if (!commitRes.ok) {
       const rolledBack = await doRollback();
       emit("commit", "fail");
@@ -465,43 +449,13 @@ export async function executePlanLocked(
     }
     emit("commit", "ok");
 
-    // Step 3: Verify
-    const verifyStep = exec.steps.find((s) => s.id === "verify");
-    let verified = false;
-    let commitSha = "";
-
-    if (verifyStep) {
-      emit("verify", "start");
-      const vRes = await runGit(gitPath, verifyStep.argv, { cwd });
-      if (vRes.ok) {
-        const parsed = parseVerifyOutput(vRes.stdout);
-        if (parsed) {
-          commitSha = parsed.sha;
-          const expectedOffsetStr =
-            (plan.timestamp.offsetMinutes >= 0 ? "+" : "-") +
-            Math.floor(Math.abs(plan.timestamp.offsetMinutes) / 60)
-              .toString()
-              .padStart(2, "0") +
-            (Math.abs(plan.timestamp.offsetMinutes) % 60).toString().padStart(2, "0");
-
-          const authorMatch =
-            parsed.author.epoch === plan.timestamp.epochSeconds &&
-            parsed.author.offset === expectedOffsetStr;
-          const committerMatch =
-            parsed.committer.epoch === plan.timestamp.epochSeconds &&
-            parsed.committer.offset === expectedOffsetStr;
-
-          verified = authorMatch && committerMatch;
-        }
-      }
-      emit("verify", verified ? "ok" : "fail");
-    }
-
-    // If commitSha is empty, resolve via rev-parse HEAD
-    if (!commitSha) {
-      const rev = await runGit(gitPath, ["rev-parse", "HEAD"], { cwd });
-      commitSha = rev.stdout.trim();
-    }
+    const { commitSha, verified } = await verifyHeadDate(
+      gitPath,
+      cwd,
+      exec.steps.find((s) => s.id === "verify"),
+      plan.timestamp,
+      emit,
+    );
 
     // Step 4: Push (if enabled)
     let pushed = false;
@@ -620,24 +574,7 @@ export function executeAmendPlan(
     }
 
     emit("commit", "start");
-    let commitRes = await runGit(gitPath, commitStep.argv, {
-      cwd,
-      stdin: commitStep.stdin,
-      env: commitStep.env,
-      signal,
-    });
-
-    // Retry once after 300 ms on index.lock contention (§9.1)
-    if (!commitRes.ok && /index\.lock/i.test(commitRes.stderr)) {
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      commitRes = await runGit(gitPath, commitStep.argv, {
-        cwd,
-        stdin: commitStep.stdin,
-        env: commitStep.env,
-        signal,
-      });
-    }
-
+    const commitRes = await runCommitWithRetry(gitPath, cwd, commitStep, signal);
     if (!commitRes.ok) {
       emit("commit", "fail");
       const classification = classifyGitError(commitRes.stderr);
@@ -652,42 +589,13 @@ export function executeAmendPlan(
     }
     emit("commit", "ok");
 
-    // Step 2: Verify
-    const verifyStep = exec.steps.find((s) => s.id === "verify");
-    let verified = false;
-    let commitSha = "";
-
-    if (verifyStep) {
-      emit("verify", "start");
-      const vRes = await runGit(gitPath, verifyStep.argv, { cwd });
-      if (vRes.ok) {
-        const parsed = parseVerifyOutput(vRes.stdout);
-        if (parsed) {
-          commitSha = parsed.sha;
-          const expectedOffsetStr =
-            (plan.timestamp.offsetMinutes >= 0 ? "+" : "-") +
-            Math.floor(Math.abs(plan.timestamp.offsetMinutes) / 60)
-              .toString()
-              .padStart(2, "0") +
-            (Math.abs(plan.timestamp.offsetMinutes) % 60).toString().padStart(2, "0");
-
-          const authorMatch =
-            parsed.author.epoch === plan.timestamp.epochSeconds &&
-            parsed.author.offset === expectedOffsetStr;
-          const committerMatch =
-            parsed.committer.epoch === plan.timestamp.epochSeconds &&
-            parsed.committer.offset === expectedOffsetStr;
-
-          verified = authorMatch && committerMatch;
-        }
-      }
-      emit("verify", verified ? "ok" : "fail");
-    }
-
-    if (!commitSha) {
-      const rev = await runGit(gitPath, ["rev-parse", "HEAD"], { cwd });
-      commitSha = rev.stdout.trim();
-    }
+    const { commitSha, verified } = await verifyHeadDate(
+      gitPath,
+      cwd,
+      exec.steps.find((s) => s.id === "verify"),
+      plan.timestamp,
+      emit,
+    );
 
     // Refresh repository status
     try {

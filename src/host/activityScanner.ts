@@ -12,7 +12,7 @@ const CONCURRENCY_POOL = 4;
 const MAX_AUTHOR_FLAGS = 20;
 
 function gitScan(gitPath: string, cwd: string, args: readonly string[]) {
-  return readGit(gitPath, cwd, ["-c", "core.fsmonitor=false", ...args], SCAN_OPTS);
+  return readGit(gitPath, cwd, ["-c", "core.fsmonitor=false", "-c", "grep.patternType=basic", ...args], SCAN_OPTS);
 }
 
 export type LocalRepoHint =

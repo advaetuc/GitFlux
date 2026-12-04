@@ -1,8 +1,9 @@
-import { useReducer, useEffect, useRef } from "preact/hooks";
+import { useReducer, useEffect, useRef, useState } from "preact/hooks";
 import { draftReducer, initialState } from "./draftReducer";
 import { getVsCodeApi } from "./vscodeApi";
 import { PROTOCOL_VERSION } from "../shared/protocol";
 import type { HostToWebview, Tab } from "../shared/protocol";
+import { dayDiff } from "../core/utcDay";
 import { RepoPicker } from "./components/RepoPicker";
 import { FileList } from "./components/FileList";
 import { DateTimeFields } from "./components/DateTimeFields";
@@ -22,21 +23,27 @@ let nextRequestId = 1;
 
 export function App() {
   const [state, dispatch] = useReducer(draftReducer, initialState);
+  const [bulkLookback, setBulkLookback] = useState<number | undefined>(undefined);
   const activeRequestIdRef = useRef<string | undefined>(undefined);
   const vscode = getVsCodeApi();
 
   useEffect(() => {
     const saved = vscode.getState() as { activeTab?: Tab } | undefined;
-    if (
+    const restoredTab =
       saved?.activeTab === "identity" ||
       saved?.activeTab === "commit" ||
       saved?.activeTab === "activity" ||
       saved?.activeTab === "bulk"
-    ) {
-      dispatch({ type: "SET_TAB", tab: saved.activeTab });
+        ? saved.activeTab
+        : undefined;
+    if (restoredTab) {
+      dispatch({ type: "SET_TAB", tab: restoredTab });
     }
     // Send ready handshake to host
     vscode.postMessage({ type: "ready", protocolVersion: PROTOCOL_VERSION });
+    if (restoredTab === "activity" || restoredTab === "bulk") {
+      vscode.postMessage({ type: "tab", tab: restoredTab });
+    }
 
     const handleMessage = (event: MessageEvent<unknown>) => {
       const data = event.data;
@@ -210,6 +217,7 @@ export function App() {
           progress={state.bulkProgress}
           runResult={state.bulkRunResult}
           undoNotice={state.bulkUndoNotice}
+          {...(bulkLookback !== undefined ? { initialLookbackDays: bulkLookback } : {})}
         />
       ) : state.activeTab === "activity" ? (
         <ActivityTab
@@ -220,7 +228,11 @@ export function App() {
             dispatch({ type: "SET_DATE_FROM_HEAT", date: day });
             handleSelectTab("commit");
           }}
-          onPlanBulk={() => {
+          onPlanBulk={(day) => {
+            if (state.activityData) {
+              const diff = Math.max(1, Math.min(366, dayDiff(state.activityData.today, day) + 1));
+              setBulkLookback(diff);
+            }
             handleSelectTab("bulk");
           }}
         />

@@ -204,6 +204,10 @@ export async function inspectIdentity(
     } else {
       providerError = formatClientError(probeRes.error);
     }
+  } else if (opts.providerSetting === "ghcli") {
+    providerError = "GitHub CLI (gh) not found or not logged in to github.com.";
+  } else if (opts.providerSetting === "pat") {
+    providerError = "No GitHub token stored.";
   }
 
   const report = evaluateIdentity({

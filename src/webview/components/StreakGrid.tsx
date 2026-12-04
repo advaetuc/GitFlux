@@ -1,3 +1,4 @@
+import { useState } from "preact/hooks";
 import { buildHeatGrid, type DayCounts } from "../../core/heatmap";
 import type { LocalDateTime } from "../../core/types";
 
@@ -14,6 +15,8 @@ export function StreakGrid({
   onSelectDate,
   nowEpochSeconds,
 }: StreakGridProps) {
+  const [hoveredText, setHoveredText] = useState<string>("");
+
   if (!dayCounts) {
     return null;
   }
@@ -28,6 +31,7 @@ export function StreakGrid({
     <div class="form-section">
       <div class="heat-grid-header">
         <span>Activity (Past 12 Weeks)</span>
+        {hoveredText && <span class="heat-grid-tip">{hoveredText}</span>}
       </div>
       <div class="heat-grid-container">
         <div class="heat-grid" role="grid" aria-label="Contribution Activity Heatmap">
@@ -44,6 +48,18 @@ export function StreakGrid({
                 disabled={cell.future}
                 title={countText}
                 aria-label={countText}
+                onMouseEnter={() => {
+                  if (!cell.future) setHoveredText(countText);
+                }}
+                onMouseLeave={() => {
+                  setHoveredText("");
+                }}
+                onFocus={() => {
+                  if (!cell.future) setHoveredText(countText);
+                }}
+                onBlur={() => {
+                  setHoveredText("");
+                }}
                 onClick={() => {
                   if (!cell.future) {
                     onSelectDate(cell.date);

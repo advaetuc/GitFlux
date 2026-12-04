@@ -86,7 +86,9 @@ textarea {
 }
 
 /* Buttons */
-.btn {
+.btn,
+.btn-primary,
+.btn-secondary {
   background-color: var(--vscode-button-secondaryBackground);
   color: var(--vscode-button-secondaryForeground);
   border: 1px solid var(--vscode-button-border, transparent);
@@ -102,7 +104,8 @@ textarea {
   transition: opacity 0.1s;
 }
 
-.btn:hover:not(:disabled) {
+.btn:hover:not(:disabled),
+.btn-secondary:hover:not(:disabled) {
   background-color: var(--vscode-button-secondaryHoverBackground);
 }
 
@@ -115,9 +118,44 @@ textarea {
   background-color: var(--vscode-button-hoverBackground);
 }
 
-.btn:disabled {
+.btn:disabled,
+.btn-primary:disabled,
+.btn-secondary:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+/* Pure-CSS instant tooltips (works on disabled buttons wrapped in .tip-wrap) */
+.tip-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.tip-wrap[data-tip]:hover::after,
+.tip-wrap[data-tip]:focus-within::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 100;
+  width: max-content;
+  max-width: 240px;
+  padding: 4px 8px;
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.35;
+  white-space: normal;
+  pointer-events: none;
+  background-color: var(--vscode-editorHoverWidget-background, #252526);
+  color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground));
+  border: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-panel-border));
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+.heat-grid-tip {
+  font-weight: 400;
+  color: var(--vscode-foreground);
 }
 
 /* Row Layouts */

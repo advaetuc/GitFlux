@@ -248,17 +248,13 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
     const repoId = repo.rootUri.fsPath;
     if (!this.activeRepoId) {
       this.activeRepoId = repoId;
-      if (this.view && this.webviewReady) {
-        await this.sendFullInit();
-      }
+      if (this.view && this.webviewReady) await this.sendFullInit();
       return;
     }
-
-    if (this.activeRepoId === repoId) {
-      if (this.view && this.webviewReady) {
-        const snapshot = await buildRepoSnapshot(repo, repoId);
-        this.postMessage({ type: "snapshot", snapshot });
-      }
+    if (this.activeRepoId === repoId && this.view && this.webviewReady) {
+      const snapshot = await buildRepoSnapshot(repo, repoId, undefined, this.gitApi?.git.path);
+      this.postMessage({ type: "snapshot", snapshot });
+      void this.pushActivity(repo, snapshot.head);
     }
   }
 
@@ -437,21 +433,18 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
     }
   }
 
-  private async pushActivity(repo: Repository, head: HeadState): Promise<void> {
+  private async pushActivity(repo: Repository, head: HeadState, headSha?: string): Promise<void> {
     try {
       if (!this.view || !this.webviewReady) return;
-      const gitApi = await getGitApi();
-      const gitPath = gitApi?.git.path ?? "git";
+      const gitApi = this.gitApi ?? (await getGitApi());
       const repoId = repo.rootUri.fsPath;
-      const headSha = repo.state.HEAD?.commit;
       const activity = await getRepoActivity({
-        gitPath,
+        gitPath: gitApi?.git.path ?? "git",
         repoRoot: repoId,
         repoId,
         head,
         ...(headSha ? { headSha } : {}),
       });
-
       this.postMessage({
         type: "activity",
         repoId,
@@ -459,7 +452,7 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
         dayCounts: activity.dayCounts,
       });
     } catch {
-      // Catch any errors silently so snapshot is never blocked or delayed
+      // ignore
     }
   }
 
@@ -772,6 +765,7 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
           runId: msg.runId,
           message: undoRes.ok ? "Undid bulk commits." : undoRes.message,
         });
+        if (undoRes.ok) this.refreshActivityAfterMutation(gitApiLocal);
         await this.handleBulkLoad();
         break;
       }
@@ -833,18 +827,16 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
       case "identity.signIn": {
         if (this.v2Deps?.authService) {
           const res = await this.v2Deps.authService.signInInteractive(msg.forceNew === true);
-          if (!res.ok) {
-            void vscode.window.showErrorMessage(res.error);
-          }
+          if (res.ok) await this.setProvider("vscode");
+          else void vscode.window.showErrorMessage(res.error);
           await this.refreshIdentity(false);
         }
         break;
       }
 
       case "identity.useProvider": {
-        await vscode.workspace
-          .getConfiguration()
-          .update(CONFIG_GITHUB_PROVIDER, msg.provider, vscode.ConfigurationTarget.Global);
+        if (msg.provider === "ghcli") this.v2Deps?.authService?.invalidateGhCache();
+        await this.setProvider(msg.provider);
         await this.refreshIdentity(false);
         break;
       }
@@ -853,6 +845,7 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
         if (this.v2Deps?.authService) {
           const res = await this.v2Deps.authService.promptAndStoreToken();
           if (res.ok) {
+            await this.setProvider("pat");
             await this.refreshIdentity(false);
           }
         }
@@ -862,6 +855,9 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
       case "identity.clearToken": {
         if (this.v2Deps?.authService) {
           await this.v2Deps.authService.clearToken();
+          if (vscode.workspace.getConfiguration().get<ProviderSetting>(CONFIG_GITHUB_PROVIDER, "auto") === "pat") {
+            await this.setProvider("auto");
+          }
           await this.refreshIdentity(false);
         }
         break;
@@ -987,6 +983,16 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
     }
   }
 
+  private async setProvider(provider: ProviderSetting): Promise<void> {
+    await vscode.workspace.getConfiguration().update(CONFIG_GITHUB_PROVIDER, provider, vscode.ConfigurationTarget.Global);
+  }
+
+  private refreshActivityAfterMutation(gitApi?: GitAPI | null): void {
+    const active = this.getActiveRepository(gitApi);
+    if (active) void this.pushActivity(active, buildHeadState(active));
+    if (this.lastActivityData) void this.refreshActivityMap();
+  }
+
   private async finishRepoRun(
     requestId: string,
     repo: Repository,
@@ -999,7 +1005,11 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
     try {
       const snap = await buildRepoSnapshot(repo, repoId, undefined, gitPath);
       this.postMessage({ type: "snapshot", snapshot: snap });
-      if (result.ok) void this.pushActivity(repo, snap.head);
+      if (result.ok) {
+        const sha = result.action === "run" || result.action === "amendHead" ? result.commitSha : undefined;
+        void this.pushActivity(repo, snap.head, sha);
+        if (this.lastActivityData) void this.refreshActivityMap();
+      }
     } catch {
       // ignore
     }
@@ -1149,6 +1159,7 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
         },
       });
       this.postMessage({ type: "bulk.result", requestId, result: runResult });
+      if (runResult.completed > 0) this.refreshActivityAfterMutation(gitApi);
       await this.handleBulkLoad();
     } finally {
       this.bulkAborts.delete(requestId);

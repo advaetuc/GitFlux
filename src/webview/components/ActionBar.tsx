@@ -156,49 +156,69 @@ export function ActionBar({
 
       {/* Action Buttons */}
       <div class="row row-wrap">
-        <button
-          type="button"
-          class="btn btn-primary"
-          disabled={!canCommit}
-          title={commitDisabledReason}
-          onClick={onCommit}
+        <span
+          class="tip-wrap"
+          data-tip={commitDisabledReason || undefined}
+          title={commitDisabledReason || undefined}
         >
-          <span class="codicon codicon-check"></span>
-          <span>Commit {selectedCount} {selectedCount === 1 ? "file" : "files"}</span>
-        </button>
+          <button
+            type="button"
+            class="btn btn-primary"
+            disabled={!canCommit}
+            onClick={onCommit}
+          >
+            <span class="codicon codicon-check"></span>
+            <span>Commit {selectedCount} {selectedCount === 1 ? "file" : "files"}</span>
+          </button>
+        </span>
 
-        <button
-          type="button"
-          class="btn"
-          disabled={!canCopy}
-          title={copyDisabledReason}
-          onClick={onCopy}
+        <span
+          class="tip-wrap"
+          data-tip={copyDisabledReason || undefined}
+          title={copyDisabledReason || undefined}
         >
-          <span class="codicon codicon-copy"></span>
-          <span>Copy</span>
-        </button>
+          <button
+            type="button"
+            class="btn"
+            disabled={!canCopy}
+            onClick={onCopy}
+          >
+            <span class="codicon codicon-copy"></span>
+            <span>Copy</span>
+          </button>
+        </span>
 
-        <button
-          type="button"
-          class="btn"
-          disabled={!canSend}
-          title={terminalDisabledReason}
-          onClick={onSendToTerminal}
+        <span
+          class="tip-wrap"
+          data-tip={terminalDisabledReason || undefined}
+          title={terminalDisabledReason || undefined}
         >
-          <span class="codicon codicon-terminal"></span>
-          <span>Send to Terminal</span>
-        </button>
+          <button
+            type="button"
+            class="btn"
+            disabled={!canSend}
+            onClick={onSendToTerminal}
+          >
+            <span class="codicon codicon-terminal"></span>
+            <span>Send to Terminal</span>
+          </button>
+        </span>
 
-        <button
-          type="button"
-          class="btn"
-          disabled={!canAmend}
-          title={amendDisabledReason}
-          onClick={onAmendHead}
+        <span
+          class="tip-wrap"
+          data-tip={amendDisabledReason || undefined}
+          title={amendDisabledReason || undefined}
         >
-          <span class="codicon codicon-edit"></span>
-          <span>Amend HEAD date</span>
-        </button>
+          <button
+            type="button"
+            class="btn"
+            disabled={!canAmend}
+            onClick={onAmendHead}
+          >
+            <span class="codicon codicon-edit"></span>
+            <span>Amend HEAD date</span>
+          </button>
+        </span>
 
         {inFlight && (
           <button type="button" class="btn" onClick={onCancel}>

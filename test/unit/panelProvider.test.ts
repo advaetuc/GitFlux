@@ -35,9 +35,11 @@ vi.mock("../../src/host/runner", async (importOriginal) => {
 });
 
 vi.mock("vscode", () => ({
+  ConfigurationTarget: { Global: 1 },
   workspace: {
     getConfiguration: vi.fn(() => ({
       get: vi.fn((_key: string, defaultValue: unknown) => defaultValue),
+      update: vi.fn().mockResolvedValue(undefined),
       inspect: vi.fn(),
     })),
     workspaceFolders: [],
@@ -485,5 +487,92 @@ describe("CommitPanelProvider webview handshake & debounce", () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("refreshes activity alongside snapshot on repo.state.onDidChange", async () => {
+    vi.useFakeTimers();
+    const mockGit = createMockGit();
+    mockGetGitApi.mockResolvedValue(mockGit.gitApi);
+
+    const outputChannel = vscode.window.createOutputChannel("test");
+    const provider = new CommitPanelProvider(vscode.Uri.file("/ext"), outputChannel);
+    const mockView = createMockWebviewView();
+    await provider.resolveWebviewView(
+      mockView.view as unknown as vscode.WebviewView,
+      {} as unknown as vscode.WebviewViewResolveContext,
+      {} as unknown as vscode.CancellationToken,
+    );
+    await mockView.sendMessage({ type: "ready", protocolVersion: 2 });
+    await vi.advanceTimersByTimeAsync(50);
+    mockView.messages.length = 0;
+
+    mockGit.triggerStateChange();
+    await vi.advanceTimersByTimeAsync(300);
+
+    expect(mockView.messages.some((m) => m.type === "snapshot")).toBe(true);
+    expect(mockView.messages.some((m) => m.type === "activity")).toBe(true);
+    provider.dispose();
+  });
+
+  it("switches provider back to vscode on identity.signIn after identity.useProvider(ghcli)", async () => {
+    const { StateStore } = await import("../../src/host/stateStore");
+    const { GitHubAuthService } = await import("../../src/host/githubAuth");
+
+    let storedProvider = "auto";
+    const mockUpdate = vi.fn((_k: string, v: string) => {
+      storedProvider = v;
+      return Promise.resolve();
+    });
+    vi.mocked(vscode.workspace.getConfiguration).mockImplementation(
+      () =>
+        ({
+          get: vi.fn((key: string, def: unknown) =>
+            key === "gitflux.github.provider" ? storedProvider : def,
+          ),
+          update: mockUpdate,
+          inspect: vi.fn(),
+        }) as unknown as vscode.WorkspaceConfiguration,
+    );
+
+    const mockGit = createMockGit();
+    mockGetGitApi.mockResolvedValue(mockGit.gitApi);
+    const mementoMap = new Map<string, unknown>();
+    const store = new StateStore({
+      keys: () => Array.from(mementoMap.keys()),
+      get: ((k: string) => mementoMap.get(k)) as vscode.Memento["get"],
+      update: (k, v) => {
+        mementoMap.set(k, v);
+        return Promise.resolve();
+      },
+    });
+    const auth = new GitHubAuthService("/tmp", {} as vscode.SecretStorage, {
+      getSession: () => Promise.resolve({ accessToken: "gho_testtoken1234567890123" }),
+      getSecret: () => Promise.resolve(undefined),
+      storeSecret: () => Promise.resolve(),
+      deleteSecret: () => Promise.resolve(),
+      showInputBox: () => Promise.resolve(undefined),
+      checkGhCliStatus: () => Promise.resolve(false),
+    });
+
+    const provider = new CommitPanelProvider(
+      vscode.Uri.file("/ext"),
+      vscode.window.createOutputChannel("test"),
+      { stateStore: store, authService: auth, globalStoragePath: "/tmp" },
+    );
+    const mockView = createMockWebviewView();
+    await provider.resolveWebviewView(
+      mockView.view as unknown as vscode.WebviewView,
+      {} as unknown as vscode.WebviewViewResolveContext,
+      {} as unknown as vscode.CancellationToken,
+    );
+    await mockView.sendMessage({ type: "ready", protocolVersion: 2 });
+
+    await mockView.sendMessage({ type: "identity.useProvider", provider: "ghcli" });
+    expect(storedProvider).toBe("ghcli");
+
+    await mockView.sendMessage({ type: "identity.signIn" });
+    expect(storedProvider).toBe("vscode");
+    expect(mockUpdate).toHaveBeenLastCalledWith("gitflux.github.provider", "vscode", 1);
+    provider.dispose();
   });
 });
