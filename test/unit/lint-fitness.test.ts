@@ -185,4 +185,119 @@ describe("Architecture Fitness Rules (AM-09 & Blueprint §5.2)", () => {
       expect(messages.filter((m) => m.ruleId === "no-restricted-syntax")).toHaveLength(0);
     });
   });
+
+  describe("Rule 7: fetch and HTTP module isolation (githubClient.ts only)", () => {
+    it("blocks fetch and node:https in host files other than githubClient.ts", async () => {
+      const fetchMsgs = await lint('const r = fetch("https://api.github.com");\nexport { r };\n', "src/host/extension.ts");
+      expect(
+        fetchMsgs.some((m) => m.ruleId === "no-restricted-globals" && m.message.includes("fetch")),
+      ).toBe(true);
+
+      const httpMsgs = await lint('import "node:https";\n', "src/host/runner.ts");
+      assertRestrictedImport(httpMsgs, 'import "node:https" in src/host/runner.ts');
+
+      const bareHttpMsgs = await lint('import "http";\n', "src/host/extension.ts");
+      assertRestrictedImport(bareHttpMsgs, 'import "http" in src/host/extension.ts');
+    });
+
+    it("blocks fetch in webview", async () => {
+      const fetchMsgs = await lint('const r = fetch("https://api.github.com");\nexport { r };\n', "src/webview/main.tsx");
+      expect(
+        fetchMsgs.some((m) => m.ruleId === "no-restricted-globals" && m.message.includes("fetch")),
+      ).toBe(true);
+    });
+
+    it("allows fetch and node:https in githubClient.ts", async () => {
+      const code = 'import "node:https";\nconst r = typeof fetch;\nexport { r };\n';
+      const messages = await lint(code, "src/host/githubClient.ts");
+      expect(
+        messages.filter((m) => m.ruleId === "no-restricted-imports" || m.ruleId === "no-restricted-globals"),
+      ).toHaveLength(0);
+    });
+  });
+
+  describe("Rule 8: vscode.authentication and ExtensionContext.secrets isolation (githubAuth.ts only)", () => {
+    it("blocks vscode.authentication and .secrets outside githubAuth.ts", async () => {
+      const authMsgs = await lint(
+        'const vscode = { authentication: { getSession: () => undefined } };\nexport const s = vscode.authentication;\n',
+        "src/host/extension.ts",
+      );
+      expect(
+        authMsgs.some((m) => m.ruleId === "no-restricted-syntax" && m.message.includes("vscode.authentication")),
+      ).toBe(true);
+
+      const secretMsgs = await lint(
+        'export function read(ctx: { secrets: unknown }) { return ctx.secrets; }\n',
+        "src/host/panelProvider.ts",
+      );
+      expect(
+        secretMsgs.some((m) => m.ruleId === "no-restricted-syntax" && m.message.includes("secrets")),
+      ).toBe(true);
+    });
+
+    it("allows vscode.authentication and .secrets in githubAuth.ts", async () => {
+      const code =
+        'const vscode = { authentication: { getSession: () => undefined } };\nexport function f(ctx: { secrets: unknown }) { return [vscode.authentication, ctx.secrets]; }\n';
+      const messages = await lint(code, "src/host/githubAuth.ts");
+      expect(messages.filter((m) => m.ruleId === "no-restricted-syntax")).toHaveLength(0);
+    });
+  });
+
+  describe("Rule 9: directory walking isolation in host (repoSet.ts only)", () => {
+    it("blocks readdir/readdirSync/opendir/lstat in host files other than repoSet.ts", async () => {
+      const importMsgs = await lint('import { readdir } from "node:fs/promises";\nexport { readdir };\n', "src/host/extension.ts");
+      expect(
+        importMsgs.some((m) => m.ruleId === "no-restricted-syntax" && m.message.includes("repoSet.ts")),
+      ).toBe(true);
+
+      const callMsgs = await lint(
+        'import * as fs from "node:fs";\nexport const x = fs.lstatSync;\nexport function g() { return fs.readdirSync("."); }\n',
+        "src/host/repoState.ts",
+      );
+      expect(
+        callMsgs.some((m) => m.ruleId === "no-restricted-syntax" && m.message.includes("repoSet.ts")),
+      ).toBe(true);
+    });
+
+    it("allows readdir and lstat in repoSet.ts", async () => {
+      const code = 'import { readdir, lstat } from "node:fs/promises";\nexport async function walk(p: string) { return [await readdir(p), await lstat(p)]; }\n';
+      const messages = await lint(code, "src/host/repoSet.ts");
+      expect(messages.filter((m) => m.ruleId === "no-restricted-syntax")).toHaveLength(0);
+    });
+  });
+
+  describe("Rule 11: new v2 core modules remain 100% pure", () => {
+    const newCoreFiles = [
+      "src/core/utcDay.ts",
+      "src/core/seededRng.ts",
+      "src/core/planHash.ts",
+      "src/core/remoteUrl.ts",
+      "src/core/instant.ts",
+      "src/core/activityIndex.ts",
+      "src/core/identity.ts",
+      "src/core/bulkPlan.ts",
+    ];
+
+    it("blocks vscode, node:*, process, and fetch in every new core module", async () => {
+      for (const file of newCoreFiles) {
+        const vscodeMsgs = await lint('import "vscode";\n', file);
+        assertRestrictedImport(vscodeMsgs, `import "vscode" in ${file}`);
+
+        const nodeMsgs = await lint('import "node:fs";\n', file);
+        assertRestrictedImport(nodeMsgs, `import "node:fs" in ${file}`);
+
+        const procMsgs = await lint("const x = typeof process;\nexport { x };\n", file);
+        expect(
+          procMsgs.some((m) => m.ruleId === "no-restricted-globals" && m.message.includes("process")),
+          `Expected process to be restricted in ${file}`,
+        ).toBe(true);
+
+        const domMsgs = await lint("const x = typeof window;\nexport { x };\n", file);
+        expect(
+          domMsgs.some((m) => m.ruleId === "no-restricted-globals" && m.message.includes("window")),
+          `Expected window to be restricted in ${file}`,
+        ).toBe(true);
+      }
+    });
+  });
 });

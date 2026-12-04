@@ -117,3 +117,49 @@ export function planWarnings(args: {
 
   return warnings;
 }
+
+export type BulkWarning =
+  | "BEFORE_PARENT"
+  | "NOT_DEFAULT_BRANCH"
+  | "NO_GITHUB_REMOTE"
+  | "FORK"
+  | "EMAIL_NOT_LINKED";
+
+/**
+ * Computes non-blocking advisories for a bulk commit plan on a target repository.
+ */
+export function bulkWarnings(args: {
+  readonly earliestEpochSeconds: number;
+  readonly headCommitEpochSeconds?: number;
+  readonly isDefaultBranch?: boolean;
+  readonly hasGitHubRemote: boolean;
+  readonly isFork?: boolean;
+  readonly emailLinked?: boolean;
+}): readonly BulkWarning[] {
+  const warnings: BulkWarning[] = [];
+
+  if (
+    args.headCommitEpochSeconds !== undefined &&
+    args.earliestEpochSeconds < args.headCommitEpochSeconds
+  ) {
+    warnings.push("BEFORE_PARENT");
+  }
+
+  if (args.isDefaultBranch === false) {
+    warnings.push("NOT_DEFAULT_BRANCH");
+  }
+
+  if (!args.hasGitHubRemote) {
+    warnings.push("NO_GITHUB_REMOTE");
+  }
+
+  if (args.isFork === true) {
+    warnings.push("FORK");
+  }
+
+  if (args.emailLinked === false) {
+    warnings.push("EMAIL_NOT_LINKED");
+  }
+
+  return warnings;
+}

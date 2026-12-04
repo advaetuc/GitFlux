@@ -15,6 +15,8 @@ export type GitPath = Brand<string, "GitPath">;
 export type RemoteName = Brand<string, "RemoteName">;
 /** Short branch name reported by vscode.git. Valid ref names may contain shell metacharacters: always quoted. */
 export type BranchName = Brand<string, "BranchName">;
+/** Strict "YYYY-MM-DD" UTC calendar day in 1970-01-02..2099-12-31. */
+export type UtcDay = Brand<string, "UtcDay">;
 
 export type ShellKind = "bash" | "zsh" | "sh" | "fish" | "pwsh" | "powershell" | "cmd";
 export type ShellSetting = "auto" | ShellKind;
@@ -181,3 +183,196 @@ export type ErrorCode =
   | "NOTHING_TO_COMMIT" | "IDENTITY_MISSING" | "INDEX_LOCKED"
   | "HOOK_REJECTED" | "SIGNING_FAILED" | "GIT_FAILED"
   | "PUSH_REJECTED" | "AUTH_FAILED" | "NETWORK" | "CANCELLED" | "TIMEOUT" | "INTERNAL";
+
+// ---- v2: GitHub Remote ----------------------------------------------------
+
+export interface GitHubRemote {
+  readonly owner: string;
+  readonly name: string;
+  readonly protocol: "https" | "ssh";
+}
+
+// ---- v2: Multi-Repo Activity Index ----------------------------------------
+
+export interface LocalDay {
+  readonly day: UtcDay;
+  readonly counted: number;
+  readonly pending: number;
+  readonly total: number;
+  readonly byRepo: Readonly<Record<string, { readonly counted: number; readonly pending: number }>>;
+}
+
+export type DayClass =
+  | "BOTH"
+  | "LOCAL_COUNTED_ONLY"
+  | "LOCAL_PENDING_ONLY"
+  | "GITHUB_ONLY"
+  | "NONE";
+
+export interface Streaks {
+  readonly current: number;
+  readonly longest: number;
+  readonly longestEnd?: UtcDay;
+  readonly activeDays: number;
+}
+
+export type SkipReason = "UNBORN" | "NO_EMAIL" | "NO_COMMITS" | "TIMEOUT" | "CANCELLED" | "ERROR";
+
+export type RepoOrigin = "workspace" | "scan" | "pinned";
+
+export interface RepoHint {
+  readonly repoKey: string;
+  readonly name: string;
+  readonly rootPath: string;
+  readonly origin: RepoOrigin;
+  readonly trusted: boolean;
+  readonly remote?: GitHubRemote;
+  readonly skipReason?: SkipReason;
+}
+
+// ---- v2: Identity Check ---------------------------------------------------
+
+export type ProviderId = "vscode" | "ghcli" | "pat" | "none";
+
+export interface GhAccount {
+  readonly login: string;
+  readonly id: number;
+  readonly name?: string;
+  readonly provider: ProviderId;
+}
+
+export interface GhEmail {
+  readonly email: string;
+  readonly primary: boolean;
+  readonly verified: boolean;
+  readonly visibility?: "public" | "private" | null;
+}
+
+export interface GhRepoFacts {
+  readonly owner: string;
+  readonly name: string;
+  readonly defaultBranch: string;
+  readonly pushAccess: boolean;
+  readonly isFork: boolean;
+  readonly archived: boolean;
+  readonly isPrivate?: boolean;
+}
+
+export interface GhCalendar {
+  readonly totalContributions: number;
+  readonly days: Readonly<Record<string, number>>;
+}
+
+export type GhErrorCode =
+  | "UNAUTHORIZED"
+  | "FORBIDDEN"
+  | "NOT_FOUND"
+  | "RATE_LIMITED"
+  | "NETWORK"
+  | "TIMEOUT"
+  | "INVALID_RESPONSE";
+
+export interface GhError {
+  readonly code: GhErrorCode;
+  readonly message: string;
+  readonly status?: number;
+}
+
+export type IdentitySource = "env" | "local" | "global" | "system" | "default" | "unknown";
+
+export interface CommitIdentity {
+  readonly name: string;
+  readonly email: string;
+  readonly source: IdentitySource;
+  readonly origin?: string;
+}
+
+export type IdentityVerdict = "VERIFIED" | "LIKELY" | "UNVERIFIED" | "MISMATCH";
+
+export type IdentityCheckId =
+  | "EMAIL_PRESENT"
+  | "EMAIL_LINKED"
+  | "EMAIL_PRIVACY"
+  | "ACCOUNT_SIGNED_IN"
+  | "REMOTE_GITHUB"
+  | "REPO_PUSH_ACCESS"
+  | "REPO_IS_FORK"
+  | "REPO_ARCHIVED"
+  | "BRANCH_IS_DEFAULT";
+
+export interface IdentityCheck {
+  readonly id: IdentityCheckId;
+  readonly status: "pass" | "warn" | "fail" | "info";
+  readonly label: string;
+  readonly detail?: string;
+}
+
+export interface IdentityReport {
+  readonly verdict: IdentityVerdict;
+  readonly checks: readonly IdentityCheck[];
+  readonly suggestedFix?: string;
+}
+
+// ---- v2: Bulk Planner (Backlog Spread) ------------------------------------
+
+export interface BulkItem {
+  readonly repoKey: string;
+  readonly repoRoot: string;
+  readonly repoName: string;
+  readonly path: GitPath;
+  readonly oldPath?: GitPath;
+  readonly untracked: boolean;
+  readonly mtimeEpochSeconds?: number;
+}
+
+export type BulkStrategy = "newest-first" | "mtime-nearest";
+
+export interface BulkCommit {
+  readonly repoKey: string;
+  readonly repoRoot: string;
+  readonly paths: readonly GitPath[];
+  readonly untrackedPaths: readonly GitPath[];
+  readonly day: UtcDay;
+  readonly timestamp: GitTimestamp;
+  readonly message: NormalizedMessage;
+  readonly itemIndex: number;
+}
+
+export interface BulkPlan {
+  readonly commits: readonly BulkCommit[];
+  readonly planHash: string;
+  readonly seed: number;
+  readonly strategy: BulkStrategy;
+  readonly totalCommits: number;
+  readonly usedDays: number;
+}
+
+export type BulkPlanErrorCode =
+  | "EMPTY_ITEMS"
+  | "TOO_MANY_COMMITS"
+  | "TEMPLATE_INVALID"
+  | "MESSAGE_REJECTED"
+  | "INVALID_CONFIG"
+  | "INSUFFICIENT_SLOTS"
+  | "NO_OVERLAP";
+
+export interface BulkPlanError {
+  readonly code: BulkPlanErrorCode;
+  readonly message: string;
+}
+
+export interface BulkPlanInput {
+  readonly items: readonly BulkItem[];
+  readonly repoOrder: readonly string[];
+  readonly today: UtcDay;
+  readonly lookbackDays: number;
+  readonly maxPerDay: number;
+  readonly maxCommits: number;
+  readonly skipWeekends: boolean;
+  readonly strategy: BulkStrategy;
+  readonly occupied: ReadonlySet<UtcDay>;
+  readonly offsetMinutes: number;
+  readonly window: TimeWindow;
+  readonly seed: number;
+  readonly messageTemplate: string;
+}

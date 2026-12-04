@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   planWarnings,
+  bulkWarnings,
   formatUtcDayShiftWarning,
   classifyEmail,
 } from "../../src/core/warnings";
@@ -272,6 +273,38 @@ describe("planWarnings (AM-04)", () => {
       expect(classifyEmail("advaet@users.noreply.github.com")).toBe("ok");
       expect(classifyEmail("dev.team@company.org")).toBe("ok");
       expect(classifyEmail("test@domain.co.uk")).toBe("ok");
+    });
+  });
+
+  describe("bulkWarnings", () => {
+    it("emits all applicable bulk warnings and omits none when clean", () => {
+      expect(
+        bulkWarnings({
+          earliestEpochSeconds: 2000,
+          headCommitEpochSeconds: 1000,
+          isDefaultBranch: true,
+          hasGitHubRemote: true,
+          isFork: false,
+          emailLinked: true,
+        }),
+      ).toEqual([]);
+
+      expect(
+        bulkWarnings({
+          earliestEpochSeconds: 500,
+          headCommitEpochSeconds: 1000,
+          isDefaultBranch: false,
+          hasGitHubRemote: false,
+          isFork: true,
+          emailLinked: false,
+        }),
+      ).toEqual([
+        "BEFORE_PARENT",
+        "NOT_DEFAULT_BRANCH",
+        "NO_GITHUB_REMOTE",
+        "FORK",
+        "EMAIL_NOT_LINKED",
+      ]);
     });
   });
 });
