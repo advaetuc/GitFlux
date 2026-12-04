@@ -1,8 +1,9 @@
 import { useMemo, useState } from "preact/hooks";
 import type { ActivityData, ActivityDayEntry } from "../../shared/protocol";
 import type { UtcDay } from "../../core/types";
+import { computeStreaks } from "../../core/activityIndex";
 import { getVsCodeApi } from "../vscodeApi";
-import { ActivityGrid, type ActivitySourceMode } from "./ActivityGrid";
+import { ActivityGrid, countsForFilter, type ActivitySourceMode } from "./ActivityGrid";
 
 interface ActivityTabProps {
   readonly data: ActivityData | undefined;
@@ -47,7 +48,28 @@ export function ActivityTab({ data, progress, error, onUseDate, onPlanBulk }: Ac
     return { chipRepos: chips, otherRepoKeys: others, readyRepos: ready, skippedRepos: skipped };
   }, [data]);
 
-  if (!data) {
+  const filteredStreaks = useMemo(() => {
+    if (!data) return undefined;
+    if (sourceMode === "diff" && repoFilter === "ALL") {
+      return data.streaks;
+    }
+    const active = new Set<UtcDay>();
+    for (const d of data.days) {
+      const { counted, pending } = countsForFilter(d, repoFilter, otherRepoKeys);
+      const hasLocal = counted + pending > 0;
+      const hasGh = d.github > 0;
+      if (
+        (sourceMode === "local" && hasLocal) ||
+        (sourceMode === "github" && hasGh) ||
+        (sourceMode === "diff" && (hasLocal || hasGh))
+      ) {
+        active.add(d.day);
+      }
+    }
+    return computeStreaks(active, data.today);
+  }, [data, sourceMode, repoFilter, otherRepoKeys]);
+
+  if (!data || !filteredStreaks) {
     return (
       <div class="activity-tab">
         <div class="identity-card">
@@ -81,14 +103,14 @@ export function ActivityTab({ data, progress, error, onUseDate, onPlanBulk }: Ac
       <div class="identity-card">
         <div class="activity-stats">
           <span>
-            Current streak: <strong>{data.streaks.current}d</strong>
+            Current streak: <strong>{filteredStreaks.current}d</strong>
           </span>
           <span>
-            Longest: <strong>{data.streaks.longest}d</strong>
-            {data.streaks.longestEnd ? ` (${data.streaks.longestEnd})` : ""}
+            Longest: <strong>{filteredStreaks.longest}d</strong>
+            {filteredStreaks.longestEnd ? ` (${filteredStreaks.longestEnd})` : ""}
           </span>
           <span>
-            Active days: <strong>{data.streaks.activeDays}</strong>
+            Active days: <strong>{filteredStreaks.activeDays}</strong>
           </span>
         </div>
         <div class="activity-stats">

@@ -35,7 +35,7 @@ vi.mock("../../src/host/runner", async (importOriginal) => {
 });
 
 vi.mock("vscode", () => ({
-  ConfigurationTarget: { Global: 1 },
+  ConfigurationTarget: { Global: 1, Workspace: 2 },
   workspace: {
     getConfiguration: vi.fn(() => ({
       get: vi.fn((_key: string, defaultValue: unknown) => defaultValue),
@@ -523,6 +523,7 @@ describe("CommitPanelProvider webview handshake & debounce", () => {
       storedProvider = v;
       return Promise.resolve();
     });
+    const mockInspect = vi.fn();
     vi.mocked(vscode.workspace.getConfiguration).mockImplementation(
       () =>
         ({
@@ -530,7 +531,7 @@ describe("CommitPanelProvider webview handshake & debounce", () => {
             key === "gitflux.github.provider" ? storedProvider : def,
           ),
           update: mockUpdate,
-          inspect: vi.fn(),
+          inspect: mockInspect,
         }) as unknown as vscode.WorkspaceConfiguration,
     );
 
@@ -573,6 +574,11 @@ describe("CommitPanelProvider webview handshake & debounce", () => {
     await mockView.sendMessage({ type: "identity.signIn" });
     expect(storedProvider).toBe("vscode");
     expect(mockUpdate).toHaveBeenLastCalledWith("gitflux.github.provider", "vscode", 1);
+
+    // Workspace-scoped override is also updated so Global doesn't get shadowed
+    mockInspect.mockReturnValue({ workspaceValue: "off" });
+    await mockView.sendMessage({ type: "identity.signIn" });
+    expect(mockUpdate).toHaveBeenCalledWith("gitflux.github.provider", "vscode", 2);
     provider.dispose();
   });
 });

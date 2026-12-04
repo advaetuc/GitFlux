@@ -68,6 +68,7 @@ export function createGitHubAuthService(context: vscode.ExtensionContext): GitHu
 export class GitHubAuthService {
   private readonly facade: AuthHostFacade;
   private ghStatusCache: { ok: boolean; expiresAt: number } | undefined;
+  private cachedVsCodeToken: string | undefined;
 
   constructor(
     private readonly globalStoragePath: string,
@@ -103,10 +104,14 @@ export class GitHubAuthService {
       try {
         const session = await this.facade.getSession("github", GITHUB_SCOPES, { silent: true });
         if (session && session.accessToken.length > 0) {
+          this.cachedVsCodeToken = session.accessToken;
           return { provider: "vscode", token: session.accessToken };
         }
       } catch {
         // Silent lookup failed; continue fallback in auto mode
+      }
+      if (this.cachedVsCodeToken) {
+        return { provider: "vscode", token: this.cachedVsCodeToken };
       }
       if (setting === "vscode") {
         return { provider: "none" };
@@ -135,6 +140,9 @@ export class GitHubAuthService {
    */
   async signInInteractive(forceNewSession = false): Promise<Result<ResolvedAuth, string>> {
     try {
+      if (forceNewSession) {
+        this.cachedVsCodeToken = undefined;
+      }
       const options: vscode.AuthenticationGetSessionOptions = forceNewSession
         ? { forceNewSession: true }
         : { createIfNone: true };
@@ -142,6 +150,7 @@ export class GitHubAuthService {
       if (!session || session.accessToken.length === 0) {
         return { ok: false, error: "GitHub sign-in was cancelled." };
       }
+      this.cachedVsCodeToken = session.accessToken;
       return { ok: true, value: { provider: "vscode", token: session.accessToken } };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);

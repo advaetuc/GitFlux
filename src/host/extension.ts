@@ -60,11 +60,13 @@ export function activate(context: vscode.ExtensionContext): void {
     [COMMAND_CLEAR_TOKEN]: async () => {
       await authService.clearToken();
       await provider.refreshIdentity();
+      await provider.refreshActivityMap();
     },
     [COMMAND_CLEAR_DATA]: async () => {
       await authService.clearToken();
       await stateStore.clearAll();
       await provider.refreshIdentity();
+      await provider.refreshActivityMap();
     },
     [COMMAND_REPOS_ADD]: async () => {
       const picked = await vscode.window.showOpenDialog({
@@ -86,6 +88,7 @@ export function activate(context: vscode.ExtensionContext): void {
         return;
       }
       await provider.refreshIdentity();
+      await provider.refreshActivityMap();
     },
   };
 

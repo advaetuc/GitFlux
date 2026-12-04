@@ -1,3 +1,4 @@
+import { Component, type ComponentChildren } from "preact";
 import { useReducer, useEffect, useRef, useState } from "preact/hooks";
 import { draftReducer, initialState } from "./draftReducer";
 import { getVsCodeApi } from "./vscodeApi";
@@ -20,6 +21,43 @@ import { ActivityTab } from "./components/ActivityTab";
 import { BulkTab } from "./components/BulkTab";
 
 let nextRequestId = 1;
+
+interface TabErrorBoundaryProps {
+  readonly children: ComponentChildren;
+}
+
+interface TabErrorBoundaryState {
+  readonly errorMessage: string | undefined;
+}
+
+class TabErrorBoundary extends Component<TabErrorBoundaryProps, TabErrorBoundaryState> {
+  override state: TabErrorBoundaryState = { errorMessage: undefined };
+
+  static override getDerivedStateFromError(err: unknown): TabErrorBoundaryState {
+    const message = err instanceof Error ? err.message : String(err);
+    return { errorMessage: message || "Unexpected render error" };
+  }
+
+  override render() {
+    if (this.state.errorMessage) {
+      return (
+        <div class="banner banner-error" role="alert">
+          <div>Tab failed to render: {this.state.errorMessage}</div>
+          <button
+            type="button"
+            class="btn-secondary"
+            onClick={() => {
+              this.setState({ errorMessage: undefined });
+            }}
+          >
+            Retry
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 export function App() {
   const [state, dispatch] = useReducer(draftReducer, initialState);
@@ -206,6 +244,7 @@ export function App() {
         }}
       />
 
+      <TabErrorBoundary key={state.activeTab}>
       {state.activeTab === "identity" ? (
         <IdentityTab report={state.identityReport} />
       ) : state.activeTab === "bulk" ? (
@@ -388,6 +427,7 @@ export function App() {
       />
         </>
       )}
+      </TabErrorBoundary>
     </div>
   );
 }

@@ -20,7 +20,7 @@ interface ActivityGridProps {
 
 const TOTAL_CELLS = 53 * 7;
 
-function countsForFilter(
+export function countsForFilter(
   entry: ActivityDayEntry | undefined,
   filter: string,
   otherRepoKeys: ReadonlySet<string>,

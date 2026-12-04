@@ -182,23 +182,18 @@ function isRedirectStatus(status: number): boolean {
 }
 
 async function readBodyWithCap(response: Response, maxBytes: number): Promise<Result<string, GitHubClientError>> {
+  const tooLarge = badResp<string>("Response exceeded 2 MB size limit.");
   const clHeader = response.headers.get("content-length");
   if (clHeader !== null) {
     const declared = Number(clHeader);
     if (Number.isFinite(declared) && declared > maxBytes) {
-      return {
-        ok: false,
-        error: { code: "BAD_RESPONSE", message: "Response exceeded 2 MB size limit." },
-      };
+      return tooLarge;
     }
   }
 
   const buf = Buffer.from(await response.arrayBuffer());
   if (buf.byteLength > maxBytes) {
-    return {
-      ok: false,
-      error: { code: "BAD_RESPONSE", message: "Response exceeded 2 MB size limit." },
-    };
+    return tooLarge;
   }
   return { ok: true, value: buf.toString("utf8") };
 }
@@ -256,16 +251,25 @@ export interface HttpGitHubClientOptions {
   readonly timeoutMs?: number;
 }
 
+function badResp<T = never>(message: string): Result<T, GitHubClientError> {
+  return { ok: false, error: { code: "BAD_RESPONSE", message } };
+}
+
 function parseOrBad<T>(
   res: Result<unknown, GitHubClientError>,
   parser: (v: unknown) => T | undefined,
   label: string,
 ): Result<T, GitHubClientError> {
   if (!res.ok) return res;
+  if (isRecord(res.value) && Array.isArray(res.value["errors"]) && res.value["errors"].length > 0) {
+    const errs: readonly unknown[] = res.value["errors"];
+    const first = errs[0];
+    if (isRecord(first) && typeof first["message"] === "string") {
+      return badResp(redactSecrets(first["message"]));
+    }
+  }
   const parsed = parser(res.value);
-  return parsed !== undefined
-    ? { ok: true, value: parsed }
-    : { ok: false, error: { code: "BAD_RESPONSE", message: `Unexpected ${label} payload.` } };
+  return parsed !== undefined ? { ok: true, value: parsed } : badResp(`Unexpected ${label} payload.`);
 }
 
 export class HttpGitHubClient implements GitHubClient, PublicProbe {
@@ -328,30 +332,18 @@ export class HttpGitHubClient implements GitHubClient, PublicProbe {
     let response = first.value;
     if (isRedirectStatus(response.status)) {
       const location = response.headers.get("location");
-      if (!location) {
-        return { ok: false, error: { code: "BAD_RESPONSE", message: "Redirect missing Location." } };
-      }
+      if (!location) return badResp("Redirect missing Location.");
       let resolved: URL;
       try {
         resolved = new URL(location, this.baseUrl);
       } catch {
-        return { ok: false, error: { code: "BAD_RESPONSE", message: "Invalid redirect URL." } };
+        return badResp("Invalid redirect URL.");
       }
-      if (resolved.origin !== this.expectedOrigin) {
-        return {
-          ok: false,
-          error: { code: "BAD_RESPONSE", message: "Cross-origin redirect rejected." },
-        };
-      }
+      if (resolved.origin !== this.expectedOrigin) return badResp("Cross-origin redirect rejected.");
       const second = await doFetch(resolved.toString());
       if (!second.ok) return second;
       response = second.value;
-      if (isRedirectStatus(response.status)) {
-        return {
-          ok: false,
-          error: { code: "BAD_RESPONSE", message: "Multiple redirects rejected." },
-        };
-      }
+      if (isRedirectStatus(response.status)) return badResp("Multiple redirects rejected.");
     }
 
     const bodyRes = await readBodyWithCap(response, MAX_BODY_BYTES);
@@ -364,7 +356,7 @@ export class HttpGitHubClient implements GitHubClient, PublicProbe {
     try {
       return { ok: true, value: JSON.parse(bodyRes.value) as unknown };
     } catch {
-      return { ok: false, error: { code: "BAD_RESPONSE", message: "Invalid JSON from GitHub API." } };
+      return badResp("Invalid JSON from GitHub API.");
     }
   }
 
@@ -378,7 +370,7 @@ export class HttpGitHubClient implements GitHubClient, PublicProbe {
 
   async getRepo(owner: string, name: string): Promise<Result<GhRepoFacts, GitHubClientError>> {
     if (!REPO_SEGMENT_RE.test(owner) || !REPO_SEGMENT_RE.test(name)) {
-      return { ok: false, error: { code: "BAD_RESPONSE", message: "Invalid repository owner or name." } };
+      return badResp("Invalid repository owner or name.");
     }
     return parseOrBad(
       await this.requestJson(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`),
@@ -393,7 +385,7 @@ export class HttpGitHubClient implements GitHubClient, PublicProbe {
     toIso: string,
   ): Promise<Result<GhCalendar, GitHubClientError>> {
     if (!LOGIN_RE.test(login)) {
-      return { ok: false, error: { code: "BAD_RESPONSE", message: "Invalid GitHub login." } };
+      return badResp("Invalid GitHub login.");
     }
     return parseOrBad(
       await this.requestJson("/graphql", {
@@ -407,7 +399,7 @@ export class HttpGitHubClient implements GitHubClient, PublicProbe {
 
   async getUser(login: string): Promise<Result<GhAccount, GitHubClientError>> {
     if (!LOGIN_RE.test(login)) {
-      return { ok: false, error: { code: "BAD_RESPONSE", message: "Invalid GitHub login." } };
+      return badResp("Invalid GitHub login.");
     }
     return parseOrBad(
       await this.requestJson(`/users/${encodeURIComponent(login)}`, {
@@ -425,7 +417,7 @@ export class HttpGitHubClient implements GitHubClient, PublicProbe {
     email: string,
   ): Promise<Result<boolean, GitHubClientError>> {
     if (!REPO_SEGMENT_RE.test(owner) || !REPO_SEGMENT_RE.test(name)) {
-      return { ok: false, error: { code: "BAD_RESPONSE", message: "Invalid repository owner or name." } };
+      return badResp("Invalid repository owner or name.");
     }
     const q = encodeURIComponent(`repo:${owner}/${name} author-email:${email}`);
     return parseOrBad(
@@ -493,7 +485,7 @@ export class GhCliGitHubClient implements GitHubClient {
 
   async getRepo(owner: string, name: string): Promise<Result<GhRepoFacts, GitHubClientError>> {
     if (!REPO_SEGMENT_RE.test(owner) || !REPO_SEGMENT_RE.test(name)) {
-      return { ok: false, error: { code: "BAD_RESPONSE", message: "Invalid repository owner or name." } };
+      return badResp("Invalid repository owner or name.");
     }
     return parseOrBad(
       await this.runGhApi([`repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`]),
@@ -508,7 +500,7 @@ export class GhCliGitHubClient implements GitHubClient {
     toIso: string,
   ): Promise<Result<GhCalendar, GitHubClientError>> {
     if (!LOGIN_RE.test(login)) {
-      return { ok: false, error: { code: "BAD_RESPONSE", message: "Invalid GitHub login." } };
+      return badResp("Invalid GitHub login.");
     }
     return parseOrBad(
       await this.runGhApi(["graphql", "-f", `query=${CALENDAR_QUERY}`, "-F", `login=${login}`, "-F", `from=${fromIso}`, "-F", `to=${toIso}`]),

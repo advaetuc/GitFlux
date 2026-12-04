@@ -320,4 +320,27 @@ echo '{"name":"GitFlux","owner":{"login":"advaetuc"},"default_branch":"main","fo
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("surfaces GraphQL errors[] messages on 200 responses instead of generic payload error", async () => {
+    const { server, baseUrl } = await startServer((_req, res) => {
+      res.setHeader("content-type", "application/json");
+      res.end(
+        JSON.stringify({
+          data: { user: { contributionsCollection: null } },
+          errors: [{ message: "contributionsCollection can only be queried for a 1 year period" }],
+        }),
+      );
+    });
+    servers.push(server);
+
+    const client = new HttpGitHubClient({ token: "ghp_secret12345678901234", baseUrl });
+    const res = await client.getContributionCalendar("advaetuc", "2025-11-30T00:00:00Z", "2026-12-05T23:59:59Z");
+    expect(res).toEqual({
+      ok: false,
+      error: {
+        code: "BAD_RESPONSE",
+        message: "contributionsCollection can only be queried for a 1 year period",
+      },
+    });
+  });
 });

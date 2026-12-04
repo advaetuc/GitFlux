@@ -132,38 +132,44 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
     });
   }
 
+  private getRepoInputs(gitApi: GitAPI | undefined | null) {
+    const cfg = vscode.workspace.getConfiguration();
+    return {
+      cfg,
+      maxCommits: cfg.get<number>(CONFIG_BULK_MAX_COMMITS, 60),
+      window: parseWorkingWindow(
+        cfg.get<string>(CONFIG_WORKING_HOURS_START, "09:30"),
+        cfg.get<string>(CONFIG_WORKING_HOURS_END, "18:30"),
+      ),
+      gitPath: gitApi?.git.path ?? "git",
+      workspaceRoots: (gitApi?.repositories ?? []).map((r) => r.rootUri.fsPath),
+      scanRoots: cfg.get<readonly string[]>(CONFIG_REPOS_SCAN_ROOTS, []),
+      scanMaxDepth: cfg.get<number>(CONFIG_REPOS_SCAN_MAX_DEPTH, 3),
+      pinnedRoots: this.v2Deps?.stateStore?.getPinnedRepos() ?? [],
+    };
+  }
+
   public async refreshActivityMap(): Promise<void> {
     if (!this.webviewReady || !this.v2Deps?.stateStore || !this.v2Deps.authService) {
       return;
     }
     const gitApi = this.gitApi ?? (await getGitApi());
-    const { cfg } = this.getBulkConfig();
-    const providerSetting = cfg.get<ProviderSetting>(CONFIG_GITHUB_PROVIDER, "auto");
-    const extraEmails = cfg.get<readonly string[]>(CONFIG_IDENTITY_EXTRA_EMAILS, []);
-    const scanRoots = cfg.get<readonly string[]>(CONFIG_REPOS_SCAN_ROOTS, []);
-    const scanMaxDepth = cfg.get<number>(CONFIG_REPOS_SCAN_MAX_DEPTH, 3);
-    const workspaceRoots = (gitApi?.repositories ?? []).map((r) => r.rootUri.fsPath);
-    const pinnedRoots = this.v2Deps.stateStore.getPinnedRepos();
+    const { cfg, gitPath, workspaceRoots, scanRoots, scanMaxDepth, pinnedRoots } = this.getRepoInputs(gitApi);
 
     try {
       const data = await buildActivityData({
-        gitPath: gitApi?.git.path ?? "git",
+        gitPath,
         workspaceRoots,
         scanRoots,
         pinnedRoots,
         scanMaxDepth,
-        extraEmails,
-        providerSetting,
+        extraEmails: cfg.get<readonly string[]>(CONFIG_IDENTITY_EXTRA_EMAILS, []),
+        providerSetting: cfg.get<ProviderSetting>(CONFIG_GITHUB_PROVIDER, "auto"),
         authService: this.v2Deps.authService,
         stateStore: this.v2Deps.stateStore,
         globalStoragePath: this.v2Deps.globalStoragePath ?? workspaceRoots[0] ?? "",
         onProgress: (completed, total, repoName) => {
-          this.postMessage({
-            type: "activity.progress",
-            completed,
-            total,
-            repoName,
-          });
+          this.postMessage({ type: "activity.progress", completed, total, repoName });
         },
       });
       this.lastActivityData = data;
@@ -343,10 +349,16 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
 
     webviewView.webview.onDidReceiveMessage(async (data: unknown) => {
       if (!isWebviewToHost(data)) {
-        this.outputChannel.appendLine(`Rejected malformed message: ${typeof data === "object" && data !== null && "type" in data ? String((data as { type: unknown }).type) : "unknown"}`);
+        this.outputChannel.appendLine("Rejected malformed webview message.");
         return;
       }
-      await this.handleMessage(data);
+      try {
+        await this.handleMessage(data);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.outputChannel.appendLine(`Error in ${data.type}: ${msg}`);
+        void vscode.window.showErrorMessage(`GitFlux: ${msg}`);
+      }
     });
 
     await this.initGit();
@@ -699,7 +711,7 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
       }
 
       case "bulk.preview": {
-        const { maxCommits, window } = this.getBulkConfig();
+        const { maxCommits, window } = this.getRepoInputs(undefined);
         const res = planBulkFromDraft({
           draft: msg.draft,
           repoOptions: this.lastBulkOptions,
@@ -805,9 +817,11 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
 
       case "activity.removeRepo": {
         if (this.v2Deps?.stateStore) {
+          const target = this.lastActivityData?.repos.find((r) => r.repoKey === msg.repoKey);
+          const dropSet = new Set([msg.repoKey, ...(target ? [target.rootPath] : [])]);
           const existing = this.v2Deps.stateStore.getPinnedRepos();
           await this.v2Deps.stateStore.setPinnedRepos(
-            existing.filter((p) => p !== msg.repoKey),
+            existing.filter((p) => !dropSet.has(p)),
           );
           await this.refreshActivityMap();
         }
@@ -829,7 +843,7 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
           const res = await this.v2Deps.authService.signInInteractive(msg.forceNew === true);
           if (res.ok) await this.setProvider("vscode");
           else void vscode.window.showErrorMessage(res.error);
-          await this.refreshIdentity(false);
+          await this.refreshAuthViews();
         }
         break;
       }
@@ -837,7 +851,7 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
       case "identity.useProvider": {
         if (msg.provider === "ghcli") this.v2Deps?.authService?.invalidateGhCache();
         await this.setProvider(msg.provider);
-        await this.refreshIdentity(false);
+        await this.refreshAuthViews();
         break;
       }
 
@@ -846,7 +860,7 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
           const res = await this.v2Deps.authService.promptAndStoreToken();
           if (res.ok) {
             await this.setProvider("pat");
-            await this.refreshIdentity(false);
+            await this.refreshAuthViews();
           }
         }
         break;
@@ -858,7 +872,7 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
           if (vscode.workspace.getConfiguration().get<ProviderSetting>(CONFIG_GITHUB_PROVIDER, "auto") === "pat") {
             await this.setProvider("auto");
           }
-          await this.refreshIdentity(false);
+          await this.refreshAuthViews();
         }
         break;
       }
@@ -883,28 +897,21 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
   private async handleBulkLoad(): Promise<void> {
     if (!this.webviewReady || !this.v2Deps?.stateStore) return;
     const gitApi = this.gitApi ?? (await getGitApi());
-    const cfg = vscode.workspace.getConfiguration();
-    const workspaceRoots = (gitApi?.repositories ?? []).map((r) => r.rootUri.fsPath);
-    const scanRoots = cfg.get<readonly string[]>(CONFIG_REPOS_SCAN_ROOTS, []);
-    const scanMaxDepth = cfg.get<number>(CONFIG_REPOS_SCAN_MAX_DEPTH, 3);
-    const pinnedRoots = this.v2Deps.stateStore.getPinnedRepos();
-    const trustedRepos = new Set(this.v2Deps.stateStore.getTrustedRepos());
-    const gitPath = gitApi?.git.path ?? "git";
-
+    const { maxCommits, gitPath, workspaceRoots, scanRoots, scanMaxDepth, pinnedRoots } = this.getRepoInputs(gitApi);
     const discovered = await discoverRepos({
       workspaceRoots,
       scanRoots,
       pinnedRoots,
       scanMaxDepth,
       gitPath,
-      trustedRepos,
+      trustedRepos: new Set(this.v2Deps.stateStore.getTrustedRepos()),
     });
     const repos = await listBulkRepoOptions(gitPath, gitApi ?? undefined, discovered);
     this.lastBulkOptions = repos;
     this.postMessage({
       type: "bulk.options",
       repos,
-      maxCommits: cfg.get<number>(CONFIG_BULK_MAX_COMMITS, 60),
+      maxCommits,
       undoableRuns: getUndoableRuns(this.v2Deps.stateStore),
     });
   }
@@ -983,8 +990,18 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
     }
   }
 
+  private async refreshAuthViews(): Promise<void> {
+    await this.refreshIdentity(false);
+    if (this.lastActivityData) void this.refreshActivityMap();
+  }
+
   private async setProvider(provider: ProviderSetting): Promise<void> {
-    await vscode.workspace.getConfiguration().update(CONFIG_GITHUB_PROVIDER, provider, vscode.ConfigurationTarget.Global);
+    const cfg = vscode.workspace.getConfiguration();
+    const inspected = cfg.inspect<ProviderSetting>(CONFIG_GITHUB_PROVIDER);
+    if (inspected?.workspaceValue !== undefined) {
+      await cfg.update(CONFIG_GITHUB_PROVIDER, provider, vscode.ConfigurationTarget.Workspace);
+    }
+    await cfg.update(CONFIG_GITHUB_PROVIDER, provider, vscode.ConfigurationTarget.Global);
   }
 
   private refreshActivityAfterMutation(gitApi?: GitAPI | null): void {
@@ -1044,18 +1061,6 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
     });
   }
 
-  private getBulkConfig() {
-    const cfg = vscode.workspace.getConfiguration();
-    return {
-      cfg,
-      maxCommits: cfg.get<number>(CONFIG_BULK_MAX_COMMITS, 60),
-      window: parseWorkingWindow(
-        cfg.get<string>(CONFIG_WORKING_HOURS_START, "09:30"),
-        cfg.get<string>(CONFIG_WORKING_HOURS_END, "18:30"),
-      ),
-    };
-  }
-
   private async handleBulkRun(
     requestId: string,
     draft: import("../shared/protocol").BulkDraft,
@@ -1071,7 +1076,7 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
     await this.refreshActivityMap();
     await this.handleBulkLoad();
 
-    const { cfg, maxCommits, window } = this.getBulkConfig();
+    const { cfg, maxCommits, window } = this.getRepoInputs(gitApi);
 
     const planRes = planBulkFromDraft({
       draft,

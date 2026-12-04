@@ -233,4 +233,91 @@ describe("activityService", () => {
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it("clamps GraphQL calendar query to <= 365 days even when 53-week grid spans 370 days", async () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "gitflux-actclamp-")));
+    let capturedFrom = "";
+    let capturedTo = "";
+
+    const server = http.createServer((req, res) => {
+      res.setHeader("content-type", "application/json");
+      if (req.url === "/user") {
+        res.end(JSON.stringify({ login: "advaetuc", id: 42 }));
+        return;
+      }
+      if (req.url === "/user/emails") {
+        res.end(JSON.stringify([]));
+        return;
+      }
+      if (req.url === "/graphql") {
+        let body = "";
+        req.on("data", (c: Buffer) => {
+          body += c.toString("utf8");
+        });
+        req.on("end", () => {
+          const parsed = JSON.parse(body) as { variables: { from: string; to: string } };
+          capturedFrom = parsed.variables.from;
+          capturedTo = parsed.variables.to;
+          res.end(
+            JSON.stringify({
+              data: {
+                user: {
+                  contributionsCollection: {
+                    contributionCalendar: { totalContributions: 0, weeks: [] },
+                  },
+                },
+              },
+            }),
+          );
+        });
+        return;
+      }
+      res.statusCode = 404;
+      res.end("{}");
+    });
+
+    await new Promise<void>((resolve) => {
+      server.listen(0, "127.0.0.1", () => {
+        resolve();
+      });
+    });
+    servers.push(server);
+    const addr = server.address();
+    const baseUrl = `http://127.0.0.1:${String(addr && typeof addr === "object" ? addr.port : 0)}`;
+
+    try {
+      const store = new StateStore(createMemoryMemento());
+      const secrets = new Map<string, string>([[PAT_SECRET_KEY, "ghp_1234567890abcdefghij1234"]]);
+      const auth = new GitHubAuthService(root, {} as vscode.SecretStorage, {
+        getSession: () => Promise.resolve(undefined),
+        getSecret: (k) => Promise.resolve(secrets.get(k)),
+        storeSecret: () => Promise.resolve(),
+        deleteSecret: () => Promise.resolve(),
+        showInputBox: () => Promise.resolve(undefined),
+        checkGhCliStatus: () => Promise.resolve(false),
+      });
+
+      // 2026-12-05 is Saturday -> 53-week grid starts 2025-11-30 (370 days earlier)
+      const saturday = mustDay("2026-12-05");
+      const data = await buildActivityData({
+        workspaceRoots: [],
+        scanRoots: [],
+        pinnedRoots: [],
+        extraEmails: [],
+        providerSetting: "pat",
+        authService: auth,
+        stateStore: store,
+        globalStoragePath: root,
+        nowEpochSeconds: dayStartEpoch(saturday) + 3600,
+        baseUrlOverride: baseUrl,
+      });
+
+      expect(data.githubAvailable).toBe(true);
+      expect(data.windowStart).toBe("2025-11-30");
+      expect(capturedFrom).toBe("2025-12-06T00:00:00Z");
+      expect(capturedTo).toBe("2026-12-05T23:59:59Z");
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

@@ -104,38 +104,43 @@ export async function executeBulkPlan(
 
   const recordRepos: BulkRepoRunRecord[] = [];
   const pushErrors: Array<{ repoKey: string; message: string }> = [];
+  const failRun = (
+    code: ErrorCode,
+    message: string,
+    failedAt?: { readonly repoKey: string; readonly path: string },
+  ): BulkRunResult => ({
+    ok: false,
+    runId,
+    code,
+    message,
+    completed,
+    total,
+    remaining: total - completed,
+    ...(failedAt ? { failedAt } : {}),
+    pushErrors,
+  });
 
   for (const batch of batches) {
     if (signal?.aborted) {
-      return {
-        ok: false,
-        runId,
-        code: "CANCELLED",
-        message: "Bulk run cancelled.",
-        completed,
-        total,
-        remaining: total - completed,
-        pushErrors,
-      };
+      return failRun("CANCELLED", "Bulk run cancelled.");
     }
 
     const entry = repoMap.get(batch.repoKey);
     if (!entry) {
-      return {
-        ok: false,
-        runId,
-        code: "INTERNAL",
-        message: `Repository ${batch.repoKey} is not open.`,
-        completed,
-        total,
-        remaining: total - completed,
-        failedAt: { repoKey: batch.repoKey, path: batch.commits[0]?.paths[0] ?? "" },
-        pushErrors,
-      };
+      return failRun("INTERNAL", `Repository ${batch.repoKey} is not open.`, {
+        repoKey: batch.repoKey,
+        path: batch.commits[0]?.paths[0] ?? "",
+      });
     }
 
     const { repo, name: repoName } = entry;
     const repoRoot = batch.commits[0]?.repoRoot ?? repo.rootUri.fsPath;
+
+    const failBatch = (
+      code: ErrorCode,
+      message: string,
+      failedPath = batch.commits[0]?.paths[0] ?? "",
+    ) => ({ ok: false as const, code, message, failedPath });
 
     const batchOutcome = await runUnderMutex(
       batch.repoKey,
@@ -147,35 +152,23 @@ export async function executeBulkPlan(
         const freshSnapshot = await buildRepoSnapshot(repo, batch.repoKey, undefined, gitPath);
 
         if (freshSnapshot.blockers.length > 0) {
-          return {
-            ok: false,
-            code: "BLOCKED",
-            message: `Repository ${repoName} has blockers: ${freshSnapshot.blockers.join(", ")}.`,
-            failedPath: batch.commits[0]?.paths[0] ?? "",
-          };
+          return failBatch(
+            "BLOCKED",
+            `Repository ${repoName} has blockers: ${freshSnapshot.blockers.join(", ")}.`,
+          );
         }
 
         const changedSet = new Set(freshSnapshot.files.map((f) => f.path));
         for (const c of batch.commits) {
           const targetPath = c.paths[c.paths.length - 1] ?? "";
           if (!changedSet.has(targetPath)) {
-            return {
-              ok: false,
-              code: "STALE_SELECTION",
-              message: `File ${targetPath} in ${repoName} is no longer changed.`,
-              failedPath: targetPath,
-            };
+            return failBatch("STALE_SELECTION", `File ${targetPath} in ${repoName} is no longer changed.`, targetPath);
           }
         }
 
         const headRes = await readGit(gitPath, repoRoot, ["rev-parse", "HEAD"]);
         if (!headRes.ok || !headRes.value.trim()) {
-          return {
-            ok: false,
-            code: "BLOCKED",
-            message: `Repository ${repoName} has an unborn HEAD (make an initial commit first).`,
-            failedPath: batch.commits[0]?.paths[0] ?? "",
-          };
+          return failBatch("BLOCKED", `Repository ${repoName} has an unborn HEAD (make an initial commit first).`);
         }
         const baseSha = headRes.value.trim();
 
@@ -271,17 +264,10 @@ export async function executeBulkPlan(
     );
 
     if (!batchOutcome.ok) {
-      return {
-        ok: false,
-        runId,
-        code: batchOutcome.code,
-        message: batchOutcome.message,
-        completed,
-        total,
-        remaining: total - completed,
-        failedAt: { repoKey: batch.repoKey, path: batchOutcome.failedPath },
-        pushErrors,
-      };
+      return failRun(batchOutcome.code, batchOutcome.message, {
+        repoKey: batch.repoKey,
+        path: batchOutcome.failedPath,
+      });
     }
 
     recordRepos.push(batchOutcome.repoRecord);

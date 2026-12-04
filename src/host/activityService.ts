@@ -134,9 +134,11 @@ export async function buildActivityData(
         }
       }
 
+      const maxCalFrom = addDays(today, -364);
+      const calFrom = windowStart < maxCalFrom ? maxCalFrom : windowStart;
       const calRes = await client.getContributionCalendar(
         viewerRes.value.login,
-        `${windowStart}T00:00:00Z`,
+        `${calFrom}T00:00:00Z`,
         `${today}T23:59:59Z`,
       );
       if (calRes.ok) {

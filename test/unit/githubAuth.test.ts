@@ -126,5 +126,11 @@ describe("GitHubAuthService", () => {
     expect(signInSpy).toHaveBeenCalledWith("github", ["read:user", "user:email"], {
       createIfNone: true,
     });
+
+    // Cached token is returned by resolveSilent("vscode") even if silent getSession returns undefined
+    expect(await auth.resolveSilent("vscode")).toEqual({
+      provider: "vscode",
+      token: "gho_interactive1234567890",
+    });
   });
 });
