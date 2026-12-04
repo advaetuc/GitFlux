@@ -1,8 +1,8 @@
 # GitFlux Project Context & Architectural Handoff
 
-> **Last Updated:** November 2026  
+> **Last Updated:** December 2026  
 > **Extension ID:** `advaetuc.gitflux`  
-> **Version:** `0.2.2` (Production Release)  
+> **Version:** `0.3.1` (v2 Phases 6–10 Complete; ready for owner release tag)  
 > **Marketplace:** [https://marketplace.visualstudio.com/items?itemName=advaetuc.gitflux](https://marketplace.visualstudio.com/items?itemName=advaetuc.gitflux)  
 > **Repository:** [https://github.com/advaetuc/GitFlux](https://github.com/advaetuc/GitFlux)
 
@@ -10,13 +10,13 @@
 
 ## 1. Project Overview & Release Status
 
-GitFlux is a high-reliability, zero-runtime-dependency VS Code extension that enables developers to selectively stage files and commit them with custom author and committer dates without altering or committing other staged changes in the Git index.
+GitFlux is a high-reliability, zero-runtime-dependency VS Code extension that enables developers to selectively stage files and commit them with custom author and committer dates without altering or committing other staged changes in the Git index, verify GitHub commit attribution (**Identity Check**), view multi-repo UTC contribution streaks (**Activity Map**), and spread uncommitted files across free UTC days (**Backlog Spread**).
 
-- **Current State:** v0.2.2 published on the Visual Studio Marketplace.
+- **Current State:** Phases 0–10 implemented and verified (`PROTOCOL_VERSION = 2`, 12-file VSIX allowlist).
 - **CI / Matrix Health:** 100% green workflows across Ubuntu Linux, macOS, and Windows.
-- **Test Metrics:** 537 passed | 36 skipped across 26 test files (including 90 executed shell-matrix hostile vector tests).
-- **Coverage:** **99.40%** line coverage across `src/core/**` (enforced minimum: 95%).
-- **Bundle Footprint:** `dist/extension.js` (~42 KB), `dist/webview/main.js` (~44 KB, 15.8 KB gzip webview bundle).
+- **Test Metrics:** 622 passed | 36 skipped across 42 test files (including 90 executed shell-matrix hostile vector tests).
+- **Coverage:** **99.48%** line coverage across `src/core/**` (enforced minimum: 95%).
+- **Bundle Footprint:** `dist/extension.js` (99.92 KB, budget `≤ 100 KB`), `dist/webview/main.js` (65.50 KB raw, 21.10 KiB gzip, budget `≤ 24 KB`).
 - **Runtime Dependencies:** Zero (`dependencies: {}`).
 
 ---
@@ -100,12 +100,15 @@ The repository maintains an authoritative set of markdown records under `docs/`:
 
 ---
 
-## 5. Prioritized v0.2.3+ Roadmap
+## 5. Completed v2 Phases (Phases 6–10) & Pending Owner Empirical Checks
 
-For subsequent iterations and feature releases, prioritize work in this order:
-
-1. **Custom Extension Logo / Icon:**
-   - Design a crisp 128×128 or 256×256 PNG/SVG logo representing GitFlux (e.g. clock + git commit node).
-   - Add `"icon": "resources/icon.png"` in `package.json` and include in `.vscodeignore` allowlist.
-2. **Internationalization & Localization (`package.nls.json`):**
-   - Extract user-facing string literals from `package.json` and UI components into localization bundles.
+- **Phase 6 (Pure Core Foundations & Fitness Rules 7–11):** Baseline snapshot (`docs/baseline-v0.3.x.md`), `utcDay.ts`, `seededRng.ts`, `planHash.ts`, `remoteUrl.ts`, `instant.ts`, `activityIndex.ts`, `identity.ts`, `bulkPlan.ts`, `warnings.ts`, ESLint Rules 7–11.
+- **Phase 7 (Identity Check — F2):** `runner.ts` (`resolveExecutable`, `runExecutable`, `readGit` options), `githubClient.ts` (`HttpGitHubClient`, `GhCliGitHubClient`, `redactSecrets`), `githubAuth.ts`, `stateStore.ts`, `identityService.ts`, Protocol v2, `TabBar` / `ConfirmPill` / `IdentityTab`.
+- **Phase 8 (Repo Set & Activity Map — F3):** `repoSet.ts` (workspace + bounded BFS + pinned repos), `activityScanner.ts` (pool of 4, C11 `--since-as-filter`), `activityService.ts`, `ActivityTab` / `ActivityGrid`.
+- **Phase 9 (Backlog Spread — F1):** `executePlanLocked` / `executePlan` split, `bulkRunner.ts` (manifest-first persistence + soft-reset undo), `openExternalRepository`, per-repo write consent, `BulkTab` / `BulkPreview`.
+- **Phase 10 (Hardening & Release Docs):** Host (`≤ 100 KB`) & webview gzip (`≤ 24 KB`) bundle guards, zero-dependency & v2 safety claims, synced handoff docs (`AGENTS.md`, `AGENT_CONTEXT.md`, `ONBOARDING_PROMPT.md`, `smoke-test.md`).
+- **Pending Owner Empirical Checks (Extension Development Host):**
+  - **E1–E10:** Live F5 smoke walkthroughs for Identity Check, Activity Map, and Backlog Spread (see `docs/smoke-test.md`).
+  - **S8:** Live `api.openRepository` + `repository.push` confirmation on an external repo.
+  - **S9:** Live `vscode.authentication.getSession` interactive sign-in flow.
+  - **S10:** Fine-grained PAT GraphQL contribution calendar behavior against live `api.github.com`.

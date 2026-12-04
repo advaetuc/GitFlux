@@ -161,3 +161,23 @@ When launched with F5, `GITFLUX_SPIKE_LOG="1"` is set. Open the **Output** panel
     - Future days after today are disabled.
     - Hovering any cell shows tooltip with date and commit count (e.g. `"2026-11-02 (UTC), 2 commits"`).
     - Clicking any past/present cell updates the date fields (`year/month/day`), keeps current time fields untouched, and highlights the selected cell with an outline.
+
+---
+
+## 14. v2 Identity Check (F2)
+
+- **Providers & Switch Account:** Open the **Identity** tab; verify silent discovery works without auto-prompting. Click **Verify with GitHub** / **Switch account** and confirm login updates; test **Use GitHub CLI** and **Use a token…** (PAT stored in `SecretStorage`, never shown in logs).
+- **Tier 4 (Offline / Public Probe):** Set `gitflux.github.provider` to `off` and verify offline local check runs with zero network calls; click **Check public attribution** and confirm the `api.github.com` notice appears.
+- **Strict Gate (`requireVerified`):** Enable `gitflux.identity.requireVerified`, set an unlinked email, and confirm **Run Now** is rejected with `IDENTITY_NOT_VERIFIED` until **Mark as confirmed** is clicked.
+
+## 15. v2 Activity Map (F3)
+
+- **Multi-Repo Scan:** Open the **Activity** tab; verify workspace + `gitflux.repos.scanRoots` + pinned repos (`gitflux.repos.add`) aggregate into the 53×7 UTC grid with current/longest streaks.
+- **Differences View:** Toggle `Local | GitHub | Differences` and verify `LOCAL_COUNTED_ONLY` vs `LOCAL_PENDING_ONLY` vs `BOTH` / `GITHUB_ONLY` cells and UTC caveat text.
+- **Use This Date:** Click any day cell, inspect per-repo counts, and click **Use this date** to switch to the **Commit** tab with that UTC date pre-filled.
+
+## 16. v2 Backlog Spread (F1)
+
+- **2-Repo Preview & Run:** Open the **Bulk** tab, select files across 2 repos, click **Preview Plan**, confirm modal (`Hooks will run.`), and verify `--date=raw` matches the preview.
+- **Mid-Run Hook Failure:** Trigger a failing `pre-commit` hook on the 2nd commit; verify the 1st commit remains, the run stops cleanly, and **Undo this run** restores the working tree.
+- **Plan Drift Guard (`BULK_PLAN_CHANGED`):** Modify a selected file after previewing and click **Create … commits**; verify `BULK_PLAN_CHANGED` aborts before creating any commits.

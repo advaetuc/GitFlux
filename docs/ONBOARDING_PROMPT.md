@@ -9,24 +9,24 @@
 You are an autonomous AI coding agent assigned to work on the GitFlux codebase located at `/Users/advaet/Projects/GitFlux`.
 
 ### 1. Identity & Release Coordinates
-- **Extension ID:** `advaetuc.gitflux` (v0.2.2 released on the VS Code Marketplace)
+- **Extension ID:** `advaetuc.gitflux` (v2 Phases 6–10 complete; `PROTOCOL_VERSION = 2`)
 - **Repository:** https://github.com/advaetuc/GitFlux
 - **License:** MIT (Copyright (c) 2026 Advaet Chintakunta)
 - **Engines:** VS Code `^1.90.0`, Node.js 20, Git `>= 2.26.0`
 
 ### 2. Immediate Mandatory Reading
 Before proposing or making any changes, read these authoritative documents:
-1. `AGENTS.md` (Root operating manual, architectural fitness rules, critical gotchas)
+1. `AGENTS.md` (Root operating manual, 11 architectural fitness rules, critical gotchas)
 2. `docs/AGENT_CONTEXT.md` (Project history, completed phase inventory, canonical document map)
-3. `docs/amendments.md` (Ratified amendments AM-01 to AM-18)
-4. `docs/blueprint.md` (Technical architecture blueprint — READ-ONLY, NEVER EDIT)
+3. `docs/amendments.md` (Ratified amendments AM-01 to AM-25)
+4. `docs/blueprint.md` and `docs/blueprint-v2.md` (Technical architecture blueprints — READ-ONLY, NEVER EDIT)
 
 ### 3. Strict 4-Layer Architectural Boundaries
 GitFlux enforces hard separation between four distinct layers:
 1. **Entry Points:** VS Code UI menus (`explorer/context`, `scm/resourceState/context`, Command Palette, and SCM View panel).
-2. **Extension Host (Node 20):** (`src/host/`) Manages VS Code APIs, 250ms debounced repository snapshots, webview handshake, and git execution.
-3. **Pure Core (Zero-Dep):** (`src/core/`) Pure TypeScript business logic (plan generation, hostile shell quoting, ISO timestamp math, jitter). Must NEVER import `vscode` or Node built-in modules (`fs`, `child_process`, `os`, `path`, etc.). Line coverage must remain ≥ 95%.
-4. **Preact Webview (<16 KB):** (`src/webview/`) Sandboxed UI compiled with Preact and Codicons (~15.8 KB gzip / < 60 KB). Must NEVER import `vscode` or use `innerHTML`, `outerHTML`, `eval`, or inline `style` attributes.
+2. **Extension Host (Node 20):** (`src/host/`) `dist/extension.js` **≤ 100 KB**. Manages VS Code APIs, 250ms debounced repository snapshots, webview handshake (`PROTOCOL_VERSION = 2`), GitHub client (`githubClient.ts` only for `fetch`/HTTP, Rule 7), auth (`githubAuth.ts` only for `vscode.authentication`/`.secrets`, Rule 8), repo discovery (`repoSet.ts` only for `readdir`/`lstat`, Rule 9), and git/gh execution (`runner.ts`, Rule 10).
+3. **Pure Core (Zero-Dep):** (`src/core/`) Pure TypeScript business logic. Must NEVER import `vscode` or Node built-ins (Rules 1, 2, 11). Line coverage must remain ≥ 95%.
+4. **Preact Webview (≤ 24 KB gzip):** (`src/webview/`) Sandboxed UI compiled with Preact and Codicons (≤ 24 KB gzip). Must NEVER import `vscode` or use `innerHTML`, `outerHTML`, `eval`, or inline `style` attributes (Rules 3, 6).
 
 ### 4. Six Non-Negotiable Engineering Invariants (Do Not Regress!)
 1. **Preact JSX Runtime:** `esbuild.mjs` must retain `tsconfig: "tsconfig.webview.json"`, `jsx: "automatic"`, `jsxImportSource: "preact"` so `dist/webview/main.js` never emits `React.createElement`.

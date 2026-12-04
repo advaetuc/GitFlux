@@ -202,12 +202,16 @@ describe("Phase 3 Gate Verifications", () => {
     expect(htmlContent).not.toMatch(/\son[a-z]+\s*=/i);
   });
 
-  it("webview bundle gzip size is under 24 KB budget (§17 & Risk 2)", () => {
+  it("webview bundle gzip size is under 24 KB budget (§17 & Risk 2) and host bundle is <= 100 KB", () => {
     const bundlePath = path.resolve(__dirname, "../../dist/webview/main.js");
     expect(fs.existsSync(bundlePath)).toBe(true);
     const content = fs.readFileSync(bundlePath);
     const gzipped = zlib.gzipSync(content);
     expect(gzipped.length).toBeLessThanOrEqual(24 * 1024);
+
+    const hostPath = path.resolve(__dirname, "../../dist/extension.js");
+    expect(fs.existsSync(hostPath)).toBe(true);
+    expect(fs.statSync(hostPath).size).toBeLessThanOrEqual(100 * 1024);
   });
 
   it("webview bundle uses Preact automatic JSX runtime and never emits React.createElement", () => {

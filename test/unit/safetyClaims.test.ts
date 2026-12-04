@@ -328,6 +328,15 @@ describe("Behavioral Safety Claims", () => {
   });
 
   describe("Phase 9 (v2 Backlog Spread §7.9) Safety Claims", () => {
+    it("package.json has zero runtime dependencies", async () => {
+      const fs = await import("node:fs");
+      const path = await import("node:path");
+      const pkg = JSON.parse(
+        fs.readFileSync(path.resolve(__dirname, "../../package.json"), "utf8"),
+      ) as { dependencies?: Record<string, string> };
+      expect(pkg.dependencies ?? {}).toEqual({});
+    });
+
     it("bulkRunner.ts never emits --allow-empty, --hard, --no-verify, or --force and never writes file contents", async () => {
       const fs = await import("node:fs");
       const path = await import("node:path");
