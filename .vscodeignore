@@ -17,3 +17,4 @@ eslint.config.mjs
 *.zip
 *.vsix
 AGENTS.md
+CHANGELOG.md

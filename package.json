@@ -1,8 +1,8 @@
 {
   "name": "gitflux",
   "displayName": "GitFlux",
-  "description": "Stage selected files and commit them with a custom author and committer date.",
-  "version": "0.3.1",
+  "description": "Stage selected files, verify GitHub commit identity, view multi-repo UTC activity maps, and commit or spread backlogs with custom dates.",
+  "version": "0.4.0",
   "publisher": "advaetuc",
   "icon": "resources/icon.png",
   "galleryBanner": {

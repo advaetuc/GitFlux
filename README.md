@@ -85,7 +85,7 @@ GitFlux enforces strict 4-layer isolation boundaries per [AM-09 & Architecture B
 1. **Entry Points:** VS Code UI menus (`explorer/context`, `scm/resourceState/context`, Command Palette, and SCM View panel).
 2. **Extension Host (Node 20):** Handles extension lifecycle, URI resolution (`resourceResolver.ts`), 250ms debounced repository state snapshots (`repoState.ts`), webview messaging handshake (`panelProvider.ts`), Git execution mutex (`runner.ts`), and terminal isolation (`terminal.ts`).
 3. **Pure Core (Zero-Dep):** Pure TypeScript logic with zero dependencies, no access to VS Code APIs, and no Node.js built-ins. Contains plan generation (`plan.ts`), execution recipes (`execPlan.ts`), shell renderers (`shellRender.ts`), hostile vector quoting (`quote.ts`), and timestamp formatting (`timestamp.ts`).
-4. **Preact Webview (<15 KB):** Sandboxed UI compiled with Preact and Codicons. Communicates with the host solely over typed `postMessage` protocol with a strict nonce-based Content Security Policy (`script-src 'nonce-...'`).
+4. **Preact Webview (<24 KB):** Sandboxed UI compiled with Preact and Codicons. Communicates with the host solely over typed `postMessage` protocol with a strict nonce-based Content Security Policy (`script-src 'nonce-...'`).
 
 ---
 
@@ -94,7 +94,7 @@ GitFlux enforces strict 4-layer isolation boundaries per [AM-09 & Architecture B
 - **Never rewrites pushed history:** Normal commits create new commits. The HEAD date amender refuses any commit already on a remote.
 - **Never uses `--no-verify`, `--force`, or `--force-with-lease`:** Your Git hooks run normally, and a failed hook rolls back only the untracked files GitFlux itself staged.
 - **Selective `--only` pathspecs:** Anything else you have staged in your index stays staged and uncommitted.
-- **Zero runtime dependencies:** The extension host ships zero npm runtime dependencies, and the Preact webview bundle is ~14 KB gzipped.
+- **Zero runtime dependencies:** The extension host ships zero npm runtime dependencies, and the Preact webview bundle is ~22 KB gzipped.
 
 ---
 
@@ -116,7 +116,7 @@ code --install-extension advaetuc.gitflux
 ### Manual VSIX Installation
 Download the latest `.vsix` release from GitHub Releases and install via:
 ```bash
-code --install-extension gitflux-0.2.2.vsix
+code --install-extension gitflux-0.4.0.vsix
 ```
 
 ---
@@ -132,6 +132,12 @@ Customize GitFlux behavior in your VS Code User or Workspace Settings (`settings
 | `gitflux.workingHours.end` | `string` | `"18:30"` | End time for **Randomize within working hours** (24-hour `HH:MM`). |
 | `gitflux.push.defaultEnabled` | `boolean` | `false` | Whether the **Push after commit** checkbox starts checked by default. |
 | `gitflux.terminal.autoRun` | `boolean` | `false` | Automatically press Enter after **Send to Terminal**. *Application-scoped* so malicious repository `.vscode/settings.json` files cannot enable it. |
+| `gitflux.github.provider` | `string` | `"auto"` | Authentication provider for Identity Check and Activity Map (`auto`, `vscode`, `ghcli`, `pat`, `off`). *Application-scoped*. |
+| `gitflux.identity.extraEmails` | `string[]` | `[]` | Additional email addresses treated as yours in Identity Check and Activity Map. *Application-scoped*. |
+| `gitflux.identity.requireVerified` | `boolean` | `false` | Block direct **Run Now** commits unless commit identity is verified or manually confirmed. *Application-scoped*. |
+| `gitflux.repos.scanRoots` | `string[]` | `[]` | Local directories to scan for Git repositories in the Activity Map. *Machine-scoped*. |
+| `gitflux.repos.scanMaxDepth` | `integer` | `3` | Maximum directory depth for scanning `gitflux.repos.scanRoots` (`1`–`6`). *Machine-scoped*. |
+| `gitflux.bulk.maxCommitsPerRun` | `integer` | `60` | Maximum commits allowed in a single Backlog Spread run (`1`–`400`). *Application-scoped*. |
 
 ---
 
