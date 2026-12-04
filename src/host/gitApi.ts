@@ -69,3 +69,20 @@ export function resolveRepository(api: GitAPI, uri: vscode.Uri): Repository | un
 
   return bestMatch;
 }
+
+/**
+ * Opens an external repository via `vscode.git` (`api.openRepository`), returning the
+ * existing instance if already open.
+ */
+export async function openExternalRepository(
+  api: GitAPI,
+  repoRoot: string,
+): Promise<Repository | undefined> {
+  const norm = normalizeFsPath(repoRoot);
+  const existing = api.repositories.find((r) => normalizeFsPath(r.rootUri.fsPath) === norm);
+  if (existing) {
+    return existing;
+  }
+  const opened = await api.openRepository(vscode.Uri.file(repoRoot));
+  return opened ?? undefined;
+}

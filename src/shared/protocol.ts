@@ -1,28 +1,34 @@
 // src/shared/protocol.ts — §7.2 + AM-02 + AM-05
 import type {
   ActivityData,
+  BulkStrategy,
   DetectedShell,
   ErrorCode,
   IdentityStatusReport,
   LocalDateTime,
+  RepoOrigin,
   ShellSetting,
+  UtcDay,
 } from "../core/types";
 // AM-02: re-export shared snapshot types from core
 export type {
   ActivityData,
   ActivityDayEntry,
   ActivityRepo,
+  BulkStrategy,
   ChangedFile,
   FileChangeKind,
   HeadState,
   Blocker,
   ErrorCode,
   IdentityStatusReport,
+  RepoOrigin,
+  UtcDay,
 } from "../core/types";
 
 export const PROTOCOL_VERSION = 2;
 
-export type Tab = "commit" | "identity" | "activity";
+export type Tab = "commit" | "bulk" | "identity" | "activity";
 
 /** Opaque to the webview. Host maps it to a repository root. */
 export type RepoId = string;
@@ -135,7 +141,12 @@ export type WebviewToHost =
   | { readonly type: "activity.refresh" }
   | { readonly type: "activity.checkEligibility" }
   | { readonly type: "activity.addRepo" }
-  | { readonly type: "activity.removeRepo"; readonly repoKey: string };
+  | { readonly type: "activity.removeRepo"; readonly repoKey: string }
+  | { readonly type: "bulk.load" }
+  | { readonly type: "bulk.preview"; readonly draft: BulkDraft }
+  | { readonly type: "bulk.run"; readonly requestId: string; readonly draft: BulkDraft; readonly expectedPlanHash: string }
+  | { readonly type: "bulk.undo"; readonly runId: string }
+  | { readonly type: "bulk.cancel"; readonly requestId: string };
 
 export type HostToWebview =
   | {
@@ -179,7 +190,107 @@ export type HostToWebview =
       readonly repoName: string;
     }
   | { readonly type: "activity.data"; readonly data: ActivityData }
-  | { readonly type: "activity.error"; readonly message: string };
+  | { readonly type: "activity.error"; readonly message: string }
+  | {
+      readonly type: "bulk.options";
+      readonly repos: readonly BulkRepoOption[];
+      readonly maxCommits: number;
+      readonly undoableRuns: readonly UndoableBulkRunSummary[];
+    }
+  | { readonly type: "bulk.previewResult"; readonly result: BulkPreviewResult }
+  | {
+      readonly type: "bulk.progress";
+      readonly requestId: string;
+      readonly done: number;
+      readonly total: number;
+      readonly repoName: string;
+      readonly file: string;
+    }
+  | { readonly type: "bulk.result"; readonly requestId: string; readonly result: BulkRunResult }
+  | { readonly type: "bulk.undoResult"; readonly ok: boolean; readonly runId: string; readonly message: string };
+
+// ---- v2: Bulk Spread Types ------------------------------------------------
+
+export interface BulkCandidateFile {
+  readonly path: string;
+  readonly oldPath?: string;
+  readonly untracked: boolean;
+  readonly mtimeEpochSeconds?: number;
+}
+
+export interface BulkRepoOption {
+  readonly repoKey: string;
+  readonly name: string;
+  readonly rootPath: string;
+  readonly origin: RepoOrigin;
+  readonly trusted: boolean;
+  readonly files: readonly BulkCandidateFile[];
+}
+
+export interface BulkDraft {
+  readonly selections: readonly {
+    readonly repoKey: string;
+    readonly paths: readonly string[];
+  }[];
+  readonly lookbackDays: number;
+  readonly maxPerDay: number;
+  readonly skipWeekends: boolean;
+  readonly strategy: BulkStrategy;
+  readonly gapSource: "both" | "github" | "local";
+  readonly messageTemplate: string;
+  readonly offsetMode: "local" | "fixed";
+  readonly fixedOffsetMinutes: number;
+  readonly offsetMinutesByUtcDay: Readonly<Record<string, number>>;
+  readonly seed: number;
+  readonly pushAfter: boolean;
+}
+
+export interface BulkPreviewRow {
+  readonly repoKey: string;
+  readonly repoName: string;
+  readonly path: string;
+  readonly day: UtcDay;
+  readonly iso: string;
+  readonly subject: string;
+}
+
+export type BulkPreviewResult =
+  | {
+      readonly ok: true;
+      readonly planHash: string;
+      readonly totalCommits: number;
+      readonly usedDays: number;
+      readonly rows: readonly BulkPreviewRow[];
+      readonly warnings: readonly string[];
+    }
+  | { readonly ok: false; readonly code: string; readonly message: string };
+
+export interface UndoableBulkRunSummary {
+  readonly runId: string;
+  readonly createdAtEpoch: number;
+  readonly totalCommits: number;
+  readonly repoNames: readonly string[];
+}
+
+export type BulkRunResult =
+  | {
+      readonly ok: true;
+      readonly runId: string;
+      readonly completed: number;
+      readonly total: number;
+      readonly pushErrors: readonly { readonly repoKey: string; readonly message: string }[];
+    }
+  | {
+      readonly ok: false;
+      readonly runId: string;
+      readonly code: ErrorCode;
+      readonly message: string;
+      readonly completed: number;
+      readonly total: number;
+      readonly remaining: number;
+      readonly failedAt?: { readonly repoKey: string; readonly path: string };
+      readonly pushErrors: readonly { readonly repoKey: string; readonly message: string }[];
+    };
 
 export function assertNever(x: never): never {
   throw new Error(`Unhandled variant: ${JSON.stringify(x)}`);

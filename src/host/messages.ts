@@ -1,8 +1,11 @@
-import type { WebviewToHost, CommitDraft } from "../shared/protocol";
+import type { WebviewToHost, CommitDraft, BulkDraft } from "../shared/protocol";
 import type { LocalDateTime, ShellSetting } from "../core/types";
+import { parseUtcDay } from "../core/utcDay";
 
-const ALLOWED_TABS = new Set<string>(["commit", "identity", "activity"]);
+const ALLOWED_TABS = new Set<string>(["commit", "bulk", "identity", "activity"]);
 const ALLOWED_PROVIDERS = new Set<string>(["auto", "vscode", "ghcli", "pat", "off"]);
+const ALLOWED_STRATEGIES = new Set<string>(["newest-first", "mtime-nearest"]);
+const ALLOWED_GAP_SOURCES = new Set<string>(["both", "github", "local"]);
 const CLAIMED_LOGIN_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
 const ALLOWED_SHELLS: readonly ShellSetting[] = [
@@ -84,6 +87,49 @@ function isCommitDraft(val: unknown): val is CommitDraft {
   return true;
 }
 
+function isBulkDraft(val: unknown): val is BulkDraft {
+  if (!val || typeof val !== "object") return false;
+  const o = val as Record<string, unknown>;
+
+  const selections = o["selections"];
+  if (!Array.isArray(selections) || selections.length > 50) return false;
+  for (const sel of selections) {
+    if (!sel || typeof sel !== "object") return false;
+    const s = sel as Record<string, unknown>;
+    if (!isStringWithMax(s["repoKey"], 4096) || !Array.isArray(s["paths"]) || s["paths"].length > 1000) {
+      return false;
+    }
+    for (const p of s["paths"]) {
+      if (!isStringWithMax(p, 4096)) return false;
+    }
+  }
+
+  if (!isInteger(o["lookbackDays"]) || o["lookbackDays"] < 1 || o["lookbackDays"] > 366) return false;
+  if (!isInteger(o["maxPerDay"]) || o["maxPerDay"] < 1 || o["maxPerDay"] > 3) return false;
+  if (typeof o["skipWeekends"] !== "boolean") return false;
+  if (typeof o["strategy"] !== "string" || !ALLOWED_STRATEGIES.has(o["strategy"])) return false;
+  if (typeof o["gapSource"] !== "string" || !ALLOWED_GAP_SOURCES.has(o["gapSource"])) return false;
+  if (!isStringWithMax(o["messageTemplate"], 200)) return false;
+  if (o["offsetMode"] !== "local" && o["offsetMode"] !== "fixed") return false;
+  if (!isInteger(o["fixedOffsetMinutes"]) || o["fixedOffsetMinutes"] < -720 || o["fixedOffsetMinutes"] > 840) {
+    return false;
+  }
+
+  const byDay = o["offsetMinutesByUtcDay"];
+  if (!byDay || typeof byDay !== "object" || Array.isArray(byDay)) return false;
+  const entries = Object.entries(byDay as Record<string, unknown>);
+  if (entries.length > 366) return false;
+  for (const [dayKey, off] of entries) {
+    if (!parseUtcDay(dayKey).ok) return false;
+    if (!isInteger(off) || off < -720 || off > 840) return false;
+  }
+
+  if (!isInteger(o["seed"]) || o["seed"] < 0 || o["seed"] > 0xffffffff) return false;
+  if (typeof o["pushAfter"] !== "boolean") return false;
+
+  return true;
+}
+
 /**
  * Strict type-guard validating messages received from the webview (§7.2).
  * Never throws on any input.
@@ -157,6 +203,25 @@ export function isWebviewToHost(raw: unknown): raw is WebviewToHost {
     }
     case "activity.removeRepo": {
       return isStringWithMax(msg["repoKey"], 4096) && msg["repoKey"].length > 0;
+    }
+    case "bulk.load": {
+      return true;
+    }
+    case "bulk.preview": {
+      return isBulkDraft(msg["draft"]);
+    }
+    case "bulk.run": {
+      return (
+        isStringWithMax(msg["requestId"], 64) &&
+        isStringWithMax(msg["expectedPlanHash"], 16) &&
+        isBulkDraft(msg["draft"])
+      );
+    }
+    case "bulk.undo": {
+      return isStringWithMax(msg["runId"], 64) && msg["runId"].length > 0;
+    }
+    case "bulk.cancel": {
+      return isStringWithMax(msg["requestId"], 64);
     }
     default:
       return false;

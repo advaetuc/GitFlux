@@ -733,3 +733,83 @@ body.vscode-high-contrast .heat-cell {
   outline: 1px solid var(--vscode-focusBorder);
   outline-offset: 1px;
 }
+
+/* ---- v2: BulkTab & BulkPreview ---- */
+.bulk-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bulk-repo-group {
+  margin-top: 6px;
+}
+
+.bulk-repo-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.bulk-file-list {
+  max-height: 120px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bulk-file-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.bulk-rules {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.bulk-rule-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.bulk-preview-list {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0;
+  max-height: 150px;
+  overflow-y: auto;
+  font-size: 11px;
+}
+
+.bulk-preview-row {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 3px;
+}
+
+.bulk-preview-day {
+  color: var(--vscode-descriptionForeground);
+  white-space: nowrap;
+}
+
+.bulk-preview-repo {
+  font-weight: 600;
+}
+
+.bulk-preview-path,
+.bulk-preview-msg {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

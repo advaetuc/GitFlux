@@ -7,6 +7,7 @@ interface TabBarProps {
 
 const TABS: readonly { readonly id: Tab; readonly label: string }[] = [
   { id: "commit", label: "Commit" },
+  { id: "bulk", label: "Bulk" },
   { id: "identity", label: "Identity" },
   { id: "activity", label: "Activity" },
 ];

@@ -1,5 +1,6 @@
 import { lstat, readdir } from "node:fs/promises";
 import * as path from "node:path";
+import * as vscode from "vscode";
 import type { RepoOrigin, Result, SkipReason } from "../core/types";
 import { normalizeFsPath } from "./repoState";
 import { runGit } from "./runner";
@@ -283,4 +284,36 @@ export async function addPinnedRepo(
     await stateStore.setPinnedRepos([...existing, topLevel]);
   }
   return { ok: true, value: topLevel };
+}
+
+/**
+ * Requests and persists explicit modal write consent for non-workspace repositories.
+ */
+export async function ensureRepoWriteConsent(
+  repoKey: string,
+  rootPath: string,
+  origin: RepoOrigin,
+  stateStore: StateStore,
+  promptFn?: (message: string) => Promise<boolean>,
+): Promise<boolean> {
+  if (origin === "workspace") {
+    return true;
+  }
+  const trusted = stateStore.getTrustedRepos();
+  if (trusted.includes(repoKey)) {
+    return true;
+  }
+
+  const msg = `GitFlux will run Git in ${rootPath}, including that repository's hooks. Opening it will also show it in Source Control.`;
+  const accepted = promptFn
+    ? await promptFn(msg)
+    : (await vscode.window.showWarningMessage(msg, { modal: true }, "Trust Repository")) ===
+      "Trust Repository";
+
+  if (!accepted) {
+    return false;
+  }
+
+  await stateStore.setTrustedRepos([...trusted, repoKey]);
+  return true;
 }

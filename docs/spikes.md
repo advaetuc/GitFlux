@@ -204,3 +204,23 @@ This document records the empirical results of all spikes defined in Blueprint Â
   {"reposFound":200,"commitsFound":200,"discoveryMs":5,"scanMs":378,"totalMs":383}
   ```
 - **Outcome:** **OBSERVED (runtime on macOS)**. Discovery found all 200 repos in `5 ms`, and the pool-of-4 `git log --no-merges` scan completed all 200 repos in `378 ms` (`383 ms` total, well under the `20 s` budget).
+
+---
+
+## S8: Opening External Repository via `vscode.git` (`api.openRepository`)
+
+- **Goal:** Verify `api.openRepository(vscode.Uri.file(repoRoot))` opens a scanned/pinned repository outside the current workspace so `repo.status()` and `repo.push()` work through `vscode.git`.
+- **Source of Truth:** Vendored `src/host/vendor/git.d.ts` (`openRepository(root: Uri): Promise<Repository | null>`).
+- **Outcome:** **DERIVED / PENDING OWNER** (type signature verified in `src/host/vendor/git.d.ts`; live Extension Host push confirmation on an external repo is pending owner interactive verification).
+
+---
+
+## S12: Bulk Run Soft-Reset & Pathspec-Nul Undo
+
+- **Goal:** Verify that `git reset --soft <baseSha>` followed by `git --literal-pathspecs reset -q --pathspec-from-file=- --pathspec-file-nul` restores modified, deleted, renamed, and untracked files to unstaged/untracked state while leaving unrelated pre-staged files and working-tree contents byte-identical.
+- **Environment:** macOS, `git` CLI via `node:child_process` (`execFileSync`).
+- **Output:**
+  ```json
+  {"headMatches":true,"statusMatches":true,"modMatches":true,"stagedMatches":true,"statusAfter":["D del.txt","M  keep-staged.txt"," M mod.txt"," D ren.txt","?? ren2.txt","?? untracked.txt"]}
+  ```
+- **Outcome:** **OBSERVED (runtime on macOS git)**. `HEAD` returned to `<baseSha>`, `keep-staged.txt` remained staged (`M  keep-staged.txt`), and all working-tree contents and `git status --porcelain` matched pre-run state identically.

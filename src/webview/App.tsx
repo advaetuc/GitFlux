@@ -16,6 +16,7 @@ import { TabBar } from "./components/TabBar";
 import { ConfirmPill } from "./components/ConfirmPill";
 import { IdentityTab } from "./components/IdentityTab";
 import { ActivityTab } from "./components/ActivityTab";
+import { BulkTab } from "./components/BulkTab";
 
 let nextRequestId = 1;
 
@@ -26,7 +27,12 @@ export function App() {
 
   useEffect(() => {
     const saved = vscode.getState() as { activeTab?: Tab } | undefined;
-    if (saved?.activeTab === "identity" || saved?.activeTab === "commit" || saved?.activeTab === "activity") {
+    if (
+      saved?.activeTab === "identity" ||
+      saved?.activeTab === "commit" ||
+      saved?.activeTab === "activity" ||
+      saved?.activeTab === "bulk"
+    ) {
       dispatch({ type: "SET_TAB", tab: saved.activeTab });
     }
     // Send ready handshake to host
@@ -98,6 +104,33 @@ export function App() {
         case "activity.error":
           dispatch({ type: "ACTIVITY_ERROR", message: msg.message });
           break;
+        case "bulk.options":
+          dispatch({
+            type: "BULK_OPTIONS",
+            repos: msg.repos,
+            maxCommits: msg.maxCommits,
+            undoableRuns: msg.undoableRuns,
+          });
+          break;
+        case "bulk.previewResult":
+          dispatch({ type: "BULK_PREVIEW_RESULT", result: msg.result });
+          break;
+        case "bulk.progress":
+          dispatch({
+            type: "BULK_PROGRESS",
+            requestId: msg.requestId,
+            done: msg.done,
+            total: msg.total,
+            repoName: msg.repoName,
+            file: msg.file,
+          });
+          break;
+        case "bulk.result":
+          dispatch({ type: "BULK_RESULT", result: msg.result });
+          break;
+        case "bulk.undoResult":
+          dispatch({ type: "BULK_UNDO_RESULT", message: msg.message });
+          break;
       }
     };
 
@@ -168,6 +201,16 @@ export function App() {
 
       {state.activeTab === "identity" ? (
         <IdentityTab report={state.identityReport} />
+      ) : state.activeTab === "bulk" ? (
+        <BulkTab
+          repos={state.bulkRepos}
+          maxCommits={state.bulkMaxCommits}
+          undoableRuns={state.bulkUndoableRuns}
+          preview={state.bulkPreview}
+          progress={state.bulkProgress}
+          runResult={state.bulkRunResult}
+          undoNotice={state.bulkUndoNotice}
+        />
       ) : state.activeTab === "activity" ? (
         <ActivityTab
           data={state.activityData}
@@ -176,6 +219,9 @@ export function App() {
           onUseDate={(day) => {
             dispatch({ type: "SET_DATE_FROM_HEAT", date: day });
             handleSelectTab("commit");
+          }}
+          onPlanBulk={() => {
+            handleSelectTab("bulk");
           }}
         />
       ) : (

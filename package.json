@@ -201,6 +201,14 @@
           "default": 3,
           "scope": "machine",
           "markdownDescription": "Maximum directory depth for scanning `gitflux.repos.scanRoots` (1–6)."
+        },
+        "gitflux.bulk.maxCommitsPerRun": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 400,
+          "default": 60,
+          "scope": "application",
+          "markdownDescription": "Maximum number of commits allowed in a single Backlog Spread run (1–400)."
         }
       }
     }

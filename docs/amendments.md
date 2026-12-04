@@ -216,6 +216,10 @@ Network access at runtime is permitted **only** in `src/host/githubClient.ts`, h
 
 All v2 domain logic (`utcDay`, `seededRng`, `planHash`, `remoteUrl`, `instant`, `activityIndex`, `identity`, `bulkPlan`) lives in `src/core/**`, reads no clock, and remains 100% pure (Rule 11).
 
+### AM-24 Split `executePlan` (`executePlanLocked` + `executePlan`)
+
+`src/host/runner.ts` exposes `executePlanLocked(gitPath, repo, plan, emit, signal?)` (assumes caller holds the repo mutex) and `executePlan(...)` (acquires `runUnderMutex(repoId)` once and delegates to `executePlanLocked`), allowing `bulkRunner.ts` to hold the per-repo mutex across an entire repo batch without nested deadlocks.
+
 ### AM-25 Webview Bundle Budget & Protocol v2
 
 `PROTOCOL_VERSION` is bumped to `2` for Identity Check (`v0.4.0`). The Preact webview bundle gzip budget is `≤ 24 KB` (`24,576` bytes), `dist/extension.js` is `≤ 100 KB`, and the 12-file VSIX allowlist with zero runtime dependencies is preserved.

@@ -367,17 +367,15 @@ export function mapPushError(error: unknown): { code: ErrorCode; fallback?: "sen
 export type StepEmitter = (step: RunStepId, status: "start" | "ok" | "fail") => void;
 
 /**
- * Executes a CommitPlan according to the authoritative sequence in §8.1.
+ * Executes a CommitPlan assuming the caller already holds the per-repo mutex (AM-24).
  */
-export function executePlan(
+export async function executePlanLocked(
   gitPath: string,
   repo: Repository,
-  repoId: string,
   plan: CommitPlan,
   emit: StepEmitter,
   signal?: AbortSignal,
 ): Promise<ActionResult> {
-  return runUnderMutex(repoId, async () => {
     if (signal?.aborted) {
       return {
         ok: false,
@@ -549,7 +547,20 @@ export function executePlan(
       verified,
       pushed,
     };
-  });
+}
+
+/**
+ * Executes a CommitPlan according to the authoritative sequence in §8.1.
+ */
+export function executePlan(
+  gitPath: string,
+  repo: Repository,
+  repoId: string,
+  plan: CommitPlan,
+  emit: StepEmitter,
+  signal?: AbortSignal,
+): Promise<ActionResult> {
+  return runUnderMutex(repoId, () => executePlanLocked(gitPath, repo, plan, emit, signal));
 }
 
 /**

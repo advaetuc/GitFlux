@@ -1,6 +1,9 @@
 import type {
   ActionResult,
   ActivityData,
+  BulkPreviewResult,
+  BulkRepoOption,
+  BulkRunResult,
   CommitDraft,
   HostEnv,
   IdentityStatusReport,
@@ -8,6 +11,7 @@ import type {
   RepoSummary,
   RunStepId,
   Tab,
+  UndoableBulkRunSummary,
 } from "../shared/protocol";
 import type {
   CommitPlan,
@@ -55,6 +59,13 @@ export interface DraftState {
   readonly activityData: ActivityData | undefined;
   readonly activityProgress: { readonly completed: number; readonly total: number; readonly repoName: string } | undefined;
   readonly activityError: string | undefined;
+  readonly bulkRepos: readonly BulkRepoOption[];
+  readonly bulkMaxCommits: number;
+  readonly bulkUndoableRuns: readonly UndoableBulkRunSummary[];
+  readonly bulkPreview: BulkPreviewResult | undefined;
+  readonly bulkProgress: { readonly requestId: string; readonly done: number; readonly total: number; readonly repoName: string; readonly file: string } | undefined;
+  readonly bulkRunResult: BulkRunResult | undefined;
+  readonly bulkUndoNotice: string | undefined;
 }
 
 export type DraftAction =
@@ -63,6 +74,11 @@ export type DraftAction =
   | { readonly type: "ACTIVITY_PROGRESS"; readonly completed: number; readonly total: number; readonly repoName: string }
   | { readonly type: "ACTIVITY_DATA"; readonly data: ActivityData }
   | { readonly type: "ACTIVITY_ERROR"; readonly message: string }
+  | { readonly type: "BULK_OPTIONS"; readonly repos: readonly BulkRepoOption[]; readonly maxCommits: number; readonly undoableRuns: readonly UndoableBulkRunSummary[] }
+  | { readonly type: "BULK_PREVIEW_RESULT"; readonly result: BulkPreviewResult }
+  | { readonly type: "BULK_PROGRESS"; readonly requestId: string; readonly done: number; readonly total: number; readonly repoName: string; readonly file: string }
+  | { readonly type: "BULK_RESULT"; readonly result: BulkRunResult }
+  | { readonly type: "BULK_UNDO_RESULT"; readonly message: string }
   | { readonly type: "INIT"; readonly env: HostEnv; readonly repos: readonly RepoSummary[]; readonly activeRepoId?: string; readonly snapshot?: RepoSnapshot }
   | { readonly type: "SNAPSHOT"; readonly snapshot: RepoSnapshot }
   | { readonly type: "PRESELECT"; readonly repoId: string; readonly paths: readonly string[]; readonly droppedCount: number }
@@ -245,6 +261,13 @@ export const initialState: DraftState = {
   activityData: undefined,
   activityProgress: undefined,
   activityError: undefined,
+  bulkRepos: [],
+  bulkMaxCommits: 60,
+  bulkUndoableRuns: [],
+  bulkPreview: undefined,
+  bulkProgress: undefined,
+  bulkRunResult: undefined,
+  bulkUndoNotice: undefined,
 };
 
 export function draftReducer(state: DraftState, action: DraftAction): DraftState {
@@ -673,6 +696,44 @@ export function draftReducer(state: DraftState, action: DraftAction): DraftState
         activityProgress: undefined,
         activityError: action.message,
       };
+    }
+
+    case "BULK_OPTIONS": {
+      return {
+        ...state,
+        bulkRepos: action.repos,
+        bulkMaxCommits: action.maxCommits,
+        bulkUndoableRuns: action.undoableRuns,
+      };
+    }
+
+    case "BULK_PREVIEW_RESULT": {
+      return { ...state, bulkPreview: action.result };
+    }
+
+    case "BULK_PROGRESS": {
+      return {
+        ...state,
+        bulkProgress: {
+          requestId: action.requestId,
+          done: action.done,
+          total: action.total,
+          repoName: action.repoName,
+          file: action.file,
+        },
+      };
+    }
+
+    case "BULK_RESULT": {
+      return {
+        ...state,
+        bulkProgress: undefined,
+        bulkRunResult: action.result,
+      };
+    }
+
+    case "BULK_UNDO_RESULT": {
+      return { ...state, bulkUndoNotice: action.message };
     }
 
     default:

@@ -1,10 +1,13 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { execFileSync } from "node:child_process";
 import type * as vscode from "vscode";
-import { discoverRepos, addPinnedRepo } from "../../src/host/repoSet";
+
+vi.mock("vscode", () => ({}));
+
+import { discoverRepos, addPinnedRepo, ensureRepoWriteConsent } from "../../src/host/repoSet";
 import { StateStore } from "../../src/host/stateStore";
 
 function initCommitRepo(dir: string) {
@@ -120,6 +123,23 @@ describe("repoSet", () => {
       const good = await addPinnedRepo("git", sub, store);
       expect(good.ok).toBe(true);
       expect(store.getPinnedRepos()).toHaveLength(1);
+
+      // Write consent: workspace skips prompt; scanned/pinned prompts once and persists
+      expect(await ensureRepoWriteConsent("k1", repo, "workspace", store)).toBe(true);
+      expect(
+        await ensureRepoWriteConsent("k2", repo, "scanned", store, () => Promise.resolve(false)),
+      ).toBe(false);
+      expect(
+        await ensureRepoWriteConsent("k2", repo, "scanned", store, (msg) => {
+          expect(msg).toContain("including that repository's hooks");
+          return Promise.resolve(true);
+        }),
+      ).toBe(true);
+      expect(
+        await ensureRepoWriteConsent("k2", repo, "scanned", store, () => {
+          throw new Error("should not re-prompt");
+        }),
+      ).toBe(true);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }

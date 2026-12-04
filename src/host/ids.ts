@@ -30,6 +30,7 @@ export const CONFIG_IDENTITY_EXTRA_EMAILS = `${EXTENSION_ID}.identity.extraEmail
 export const CONFIG_IDENTITY_REQUIRE_VERIFIED = `${EXTENSION_ID}.identity.requireVerified` as const;
 export const CONFIG_REPOS_SCAN_ROOTS = `${EXTENSION_ID}.repos.scanRoots` as const;
 export const CONFIG_REPOS_SCAN_MAX_DEPTH = `${EXTENSION_ID}.repos.scanMaxDepth` as const;
+export const CONFIG_BULK_MAX_COMMITS = `${EXTENSION_ID}.bulk.maxCommitsPerRun` as const;
 
 export const CONFIG_KEYS = [
   CONFIG_SHELL,
@@ -42,6 +43,7 @@ export const CONFIG_KEYS = [
   CONFIG_IDENTITY_REQUIRE_VERIFIED,
   CONFIG_REPOS_SCAN_ROOTS,
   CONFIG_REPOS_SCAN_MAX_DEPTH,
+  CONFIG_BULK_MAX_COMMITS,
 ] as const;
 
 export const OUTPUT_CHANNEL_NAME = "Commit With Custom Date";

@@ -13,6 +13,8 @@ const DEFAULT_TIMEOUT_MS = 10_000;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const LOGIN_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const REPO_SEGMENT_RE = /^[A-Za-z0-9_.-]{1,100}$/;
+const CALENDAR_QUERY =
+  "query($login:String!,$from:DateTime!,$to:DateTime!){user(login:$login){contributionsCollection(from:$from,to:$to){contributionCalendar{totalContributions weeks{contributionDays{date contributionCount}}}}}}";
 
 export type GitHubClientErrorCode =
   | "UNAUTHENTICATED"
@@ -254,6 +256,18 @@ export interface HttpGitHubClientOptions {
   readonly timeoutMs?: number;
 }
 
+function parseOrBad<T>(
+  res: Result<unknown, GitHubClientError>,
+  parser: (v: unknown) => T | undefined,
+  label: string,
+): Result<T, GitHubClientError> {
+  if (!res.ok) return res;
+  const parsed = parser(res.value);
+  return parsed !== undefined
+    ? { ok: true, value: parsed }
+    : { ok: false, error: { code: "BAD_RESPONSE", message: `Unexpected ${label} payload.` } };
+}
+
 export class HttpGitHubClient implements GitHubClient, PublicProbe {
   private readonly token: string | undefined;
   private readonly provider: ProviderId;
@@ -355,36 +369,22 @@ export class HttpGitHubClient implements GitHubClient, PublicProbe {
   }
 
   async getViewer(): Promise<Result<GhAccount, GitHubClientError>> {
-    const res = await this.requestJson("/user");
-    if (!res.ok) return res;
-    const account = parseAccountPayload(res.value, this.provider);
-    if (!account) {
-      return { ok: false, error: { code: "BAD_RESPONSE", message: "Unexpected /user payload." } };
-    }
-    return { ok: true, value: account };
+    return parseOrBad(await this.requestJson("/user"), (v) => parseAccountPayload(v, this.provider), "/user");
   }
 
   async getViewerEmails(): Promise<Result<readonly GhEmail[], GitHubClientError>> {
-    const res = await this.requestJson("/user/emails");
-    if (!res.ok) return res;
-    const emails = parseEmailsPayload(res.value);
-    if (!emails) {
-      return { ok: false, error: { code: "BAD_RESPONSE", message: "Unexpected /user/emails payload." } };
-    }
-    return { ok: true, value: emails };
+    return parseOrBad(await this.requestJson("/user/emails"), parseEmailsPayload, "/user/emails");
   }
 
   async getRepo(owner: string, name: string): Promise<Result<GhRepoFacts, GitHubClientError>> {
     if (!REPO_SEGMENT_RE.test(owner) || !REPO_SEGMENT_RE.test(name)) {
       return { ok: false, error: { code: "BAD_RESPONSE", message: "Invalid repository owner or name." } };
     }
-    const res = await this.requestJson(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`);
-    if (!res.ok) return res;
-    const repo = parseRepoPayload(res.value, owner, name);
-    if (!repo) {
-      return { ok: false, error: { code: "BAD_RESPONSE", message: "Unexpected /repos payload." } };
-    }
-    return { ok: true, value: repo };
+    return parseOrBad(
+      await this.requestJson(`/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`),
+      (v) => parseRepoPayload(v, owner, name),
+      "/repos",
+    );
   }
 
   async getContributionCalendar(
@@ -395,47 +395,28 @@ export class HttpGitHubClient implements GitHubClient, PublicProbe {
     if (!LOGIN_RE.test(login)) {
       return { ok: false, error: { code: "BAD_RESPONSE", message: "Invalid GitHub login." } };
     }
-    const query = `query($login: String!, $from: DateTime!, $to: DateTime!) {
-      user(login: $login) {
-        contributionsCollection(from: $from, to: $to) {
-          contributionCalendar {
-            totalContributions
-            weeks {
-              contributionDays {
-                date
-                contributionCount
-              }
-            }
-          }
-        }
-      }
-    }`;
-    const res = await this.requestJson("/graphql", {
-      method: "POST",
-      body: JSON.stringify({ query, variables: { login, from: fromIso, to: toIso } }),
-    });
-    if (!res.ok) return res;
-    const cal = parseCalendarPayload(res.value);
-    if (!cal) {
-      return { ok: false, error: { code: "BAD_RESPONSE", message: "Unexpected GraphQL calendar payload." } };
-    }
-    return { ok: true, value: cal };
+    return parseOrBad(
+      await this.requestJson("/graphql", {
+        method: "POST",
+        body: JSON.stringify({ query: CALENDAR_QUERY, variables: { login, from: fromIso, to: toIso } }),
+      }),
+      parseCalendarPayload,
+      "GraphQL calendar",
+    );
   }
 
   async getUser(login: string): Promise<Result<GhAccount, GitHubClientError>> {
     if (!LOGIN_RE.test(login)) {
       return { ok: false, error: { code: "BAD_RESPONSE", message: "Invalid GitHub login." } };
     }
-    const res = await this.requestJson(`/users/${encodeURIComponent(login)}`, {
-      method: "GET",
-      allowUnauthenticated: true,
-    });
-    if (!res.ok) return res;
-    const account = parseAccountPayload(res.value, "none");
-    if (!account) {
-      return { ok: false, error: { code: "BAD_RESPONSE", message: "Unexpected /users payload." } };
-    }
-    return { ok: true, value: account };
+    return parseOrBad(
+      await this.requestJson(`/users/${encodeURIComponent(login)}`, {
+        method: "GET",
+        allowUnauthenticated: true,
+      }),
+      (v) => parseAccountPayload(v, "none"),
+      "/users",
+    );
   }
 
   async commitAuthorByEmail(
@@ -447,16 +428,14 @@ export class HttpGitHubClient implements GitHubClient, PublicProbe {
       return { ok: false, error: { code: "BAD_RESPONSE", message: "Invalid repository owner or name." } };
     }
     const q = encodeURIComponent(`repo:${owner}/${name} author-email:${email}`);
-    const res = await this.requestJson(`/search/commits?q=${q}&per_page=1`, {
-      method: "GET",
-      allowUnauthenticated: true,
-    });
-    if (!res.ok) return res;
-    const found = parseSearchCommitsFound(res.value);
-    if (found === undefined) {
-      return { ok: false, error: { code: "BAD_RESPONSE", message: "Unexpected /search/commits payload." } };
-    }
-    return { ok: true, value: found };
+    return parseOrBad(
+      await this.requestJson(`/search/commits?q=${q}&per_page=1`, {
+        method: "GET",
+        allowUnauthenticated: true,
+      }),
+      parseSearchCommitsFound,
+      "/search/commits",
+    );
   }
 }
 
@@ -505,36 +484,22 @@ export class GhCliGitHubClient implements GitHubClient {
   }
 
   async getViewer(): Promise<Result<GhAccount, GitHubClientError>> {
-    const res = await this.runGhApi(["user"]);
-    if (!res.ok) return res;
-    const account = parseAccountPayload(res.value, "ghcli");
-    if (!account) {
-      return { ok: false, error: { code: "BAD_RESPONSE", message: "Unexpected gh api user payload." } };
-    }
-    return { ok: true, value: account };
+    return parseOrBad(await this.runGhApi(["user"]), (v) => parseAccountPayload(v, "ghcli"), "gh api user");
   }
 
   async getViewerEmails(): Promise<Result<readonly GhEmail[], GitHubClientError>> {
-    const res = await this.runGhApi(["user/emails"]);
-    if (!res.ok) return res;
-    const emails = parseEmailsPayload(res.value);
-    if (!emails) {
-      return { ok: false, error: { code: "BAD_RESPONSE", message: "Unexpected gh api user/emails payload." } };
-    }
-    return { ok: true, value: emails };
+    return parseOrBad(await this.runGhApi(["user/emails"]), parseEmailsPayload, "gh api user/emails");
   }
 
   async getRepo(owner: string, name: string): Promise<Result<GhRepoFacts, GitHubClientError>> {
     if (!REPO_SEGMENT_RE.test(owner) || !REPO_SEGMENT_RE.test(name)) {
       return { ok: false, error: { code: "BAD_RESPONSE", message: "Invalid repository owner or name." } };
     }
-    const res = await this.runGhApi([`repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`]);
-    if (!res.ok) return res;
-    const repo = parseRepoPayload(res.value, owner, name);
-    if (!repo) {
-      return { ok: false, error: { code: "BAD_RESPONSE", message: "Unexpected gh api repos payload." } };
-    }
-    return { ok: true, value: repo };
+    return parseOrBad(
+      await this.runGhApi([`repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`]),
+      (v) => parseRepoPayload(v, owner, name),
+      "gh api repos",
+    );
   }
 
   async getContributionCalendar(
@@ -545,37 +510,10 @@ export class GhCliGitHubClient implements GitHubClient {
     if (!LOGIN_RE.test(login)) {
       return { ok: false, error: { code: "BAD_RESPONSE", message: "Invalid GitHub login." } };
     }
-    const query = `query($login: String!, $from: DateTime!, $to: DateTime!) {
-      user(login: $login) {
-        contributionsCollection(from: $from, to: $to) {
-          contributionCalendar {
-            totalContributions
-            weeks {
-              contributionDays {
-                date
-                contributionCount
-              }
-            }
-          }
-        }
-      }
-    }`;
-    const res = await this.runGhApi([
-      "graphql",
-      "-f",
-      `query=${query}`,
-      "-F",
-      `login=${login}`,
-      "-F",
-      `from=${fromIso}`,
-      "-F",
-      `to=${toIso}`,
-    ]);
-    if (!res.ok) return res;
-    const cal = parseCalendarPayload(res.value);
-    if (!cal) {
-      return { ok: false, error: { code: "BAD_RESPONSE", message: "Unexpected gh api graphql payload." } };
-    }
-    return { ok: true, value: cal };
+    return parseOrBad(
+      await this.runGhApi(["graphql", "-f", `query=${CALENDAR_QUERY}`, "-F", `login=${login}`, "-F", `from=${fromIso}`, "-F", `to=${toIso}`]),
+      parseCalendarPayload,
+      "gh api graphql",
+    );
   }
 }

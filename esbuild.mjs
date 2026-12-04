@@ -15,6 +15,7 @@ const hostOptions = /** @type {esbuild.BuildOptions} */ ({
   external: ["vscode"],
   sourcemap: true,
   minify: !watch,
+  legalComments: "none",
   logLevel: "info",
 });
 

@@ -170,6 +170,19 @@ GitFlux's **Activity** tab aggregates your commit activity across workspace repo
 - **Read-Only & Non-Mutating:** Scanning runs `git log --no-merges` with `GIT_OPTIONAL_LOCKS=0` and `-c core.fsmonitor=false`, never runs `git fetch`, and never modifies `safe.directory` or repository state.
 - **Day Detail & Reuse:** Click any day to inspect per-repo counts or click **Use this date** to jump back to the **Commit** tab with that UTC date pre-filled.
 
+## Backlog Spread
+
+**Backlog Spread** (the **Bulk** tab) helps you commit real, uncommitted files from your working tree across multiple repositories and spread their author/committer dates into free UTC days within your configured lookback window. It only commits real files you explicitly select — it never creates empty commits and never fabricates file edits.
+
+- **Hard Guardrails:**
+  - Never passes `--allow-empty`, `--no-verify`, `--force`, or `git reset --hard`.
+  - Never writes or modifies file contents.
+  - Enforces `gitflux.bulk.maxCommitsPerRun` (default `60`, hard cap `400`) without silent truncation.
+  - Requires a deterministic preview (`planHash` verified at run time) plus a modal confirmation dialog stating commit count, repo count, date span, per-repo author identity, and `"Hooks will run."`.
+  - Requires per-repo write consent for non-workspace repositories (`gitflux.repos.trusted`).
+  - Stops on the first failure (including date verification failure) and never rewrites pushed history.
+- **Undo:** Unpushed bulk runs can be undone via `git reset --soft <baseSha>` followed by `git --literal-pathspecs reset -q --pathspec-from-file=- --pathspec-file-nul`. *Note:* if a file in a bulk run was already partially staged before the run, undo resets that file's index entry to `<baseSha>` (making all its edits unstaged), while unrelated pre-staged files remain staged.
+
 ## Privacy and Network
 
 - **Zero Telemetry & Zero Background Prompts:** GitFlux never prompts for GitHub sign-in automatically and never sends analytics.

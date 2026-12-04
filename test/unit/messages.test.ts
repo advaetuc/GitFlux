@@ -143,7 +143,7 @@ describe("isWebviewToHost (§7.2)", () => {
   it("validates Protocol v2 tab and identity.* messages and rejects token fields", () => {
     expect(isWebviewToHost({ type: "tab", tab: "commit" })).toBe(true);
     expect(isWebviewToHost({ type: "tab", tab: "identity" })).toBe(true);
-    expect(isWebviewToHost({ type: "tab", tab: "bulk" })).toBe(false);
+    expect(isWebviewToHost({ type: "tab", tab: "unknown" })).toBe(false);
 
     expect(isWebviewToHost({ type: "identity.refresh" })).toBe(true);
     expect(isWebviewToHost({ type: "identity.setToken" })).toBe(true);
@@ -158,5 +158,62 @@ describe("isWebviewToHost (§7.2)", () => {
     expect(isWebviewToHost({ type: "identity.setToken", token: "ghp_secret" })).toBe(false);
     expect(isWebviewToHost({ type: "identity.refresh", token: "ghp_secret" })).toBe(false);
     expect(isWebviewToHost({ type: "identity.confirm", confirmed: true, token: "ghp_secret" })).toBe(false);
+  });
+
+  it("validates Protocol v2 bulk.* messages and enforces size/range caps", () => {
+    const validBulkDraft = {
+      selections: [{ repoKey: "repo-1", paths: ["a.ts"] }],
+      lookbackDays: 30,
+      maxPerDay: 2,
+      skipWeekends: false,
+      strategy: "newest-first",
+      gapSource: "both",
+      messageTemplate: "chore({repo}): {name}",
+      offsetMode: "local",
+      fixedOffsetMinutes: 0,
+      offsetMinutesByUtcDay: { "2026-12-04": 330 },
+      seed: 42,
+      pushAfter: false,
+    };
+
+    expect(isWebviewToHost({ type: "tab", tab: "bulk" })).toBe(true);
+    expect(isWebviewToHost({ type: "bulk.load" })).toBe(true);
+    expect(isWebviewToHost({ type: "bulk.preview", draft: validBulkDraft })).toBe(true);
+    expect(
+      isWebviewToHost({
+        type: "bulk.run",
+        requestId: "b1",
+        expectedPlanHash: "811c9dc5",
+        draft: validBulkDraft,
+      }),
+    ).toBe(true);
+    expect(isWebviewToHost({ type: "bulk.undo", runId: "run-1" })).toBe(true);
+    expect(isWebviewToHost({ type: "bulk.cancel", requestId: "b1" })).toBe(true);
+
+    // Invalid caps
+    expect(
+      isWebviewToHost({
+        type: "bulk.preview",
+        draft: { ...validBulkDraft, offsetMinutesByUtcDay: { "bad-day": 0 } },
+      }),
+    ).toBe(false);
+    expect(
+      isWebviewToHost({
+        type: "bulk.preview",
+        draft: { ...validBulkDraft, seed: -1 },
+      }),
+    ).toBe(false);
+    expect(
+      isWebviewToHost({
+        type: "bulk.preview",
+        draft: { ...validBulkDraft, maxPerDay: 4 },
+      }),
+    ).toBe(false);
+    expect(
+      isWebviewToHost({
+        type: "bulk.preview",
+        draft: { ...validBulkDraft, messageTemplate: "x".repeat(201) },
+      }),
+    ).toBe(false);
   });
 });

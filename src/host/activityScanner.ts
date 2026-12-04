@@ -7,10 +7,13 @@ import { parseGitVersion } from "./gitApi";
 import { readGit } from "./runner";
 import type { RepoSetEntry } from "./repoSet";
 
-const SCAN_TIMEOUT_MS = 30_000;
-const SCAN_ENV = { GIT_OPTIONAL_LOCKS: "0" };
+const SCAN_OPTS = { timeoutMs: 30_000, env: { GIT_OPTIONAL_LOCKS: "0" } };
 const CONCURRENCY_POOL = 4;
 const MAX_AUTHOR_FLAGS = 20;
+
+function gitScan(gitPath: string, cwd: string, args: readonly string[]) {
+  return readGit(gitPath, cwd, ["-c", "core.fsmonitor=false", ...args], SCAN_OPTS);
+}
 
 export type LocalRepoHint =
   | "NO_GITHUB_REMOTE"
@@ -86,7 +89,7 @@ async function supportsSinceAsFilter(gitPath: string, cwd: string): Promise<bool
 
   const verRes = await readGit(gitPath, cwd, ["--version"], {
     timeoutMs: 5_000,
-    env: SCAN_ENV,
+    env: SCAN_OPTS.env,
   });
   let supported = false;
   if (verRes.ok) {
@@ -124,9 +127,7 @@ async function queryCommits(
 
   for (const chunk of emailChunks) {
     const authorFlags = chunk.map((e) => `--author=<${escapeBre(e)}>`);
-    const argv = [
-      "-c",
-      "core.fsmonitor=false",
+    const res = await gitScan(gitPath, repoRoot, [
       "log",
       "--no-merges",
       "--regexp-ignore-case",
@@ -134,12 +135,7 @@ async function queryCommits(
       "--format=%H%x1f%at%x1f%ae",
       ...authorFlags,
       ...refArgs,
-    ];
-
-    const res = await readGit(gitPath, repoRoot, argv, {
-      timeoutMs: SCAN_TIMEOUT_MS,
-      env: SCAN_ENV,
-    });
+    ]);
     if (!res.ok) continue;
 
     for (const row of parseAuthorLogLines(res.value)) {
@@ -219,12 +215,7 @@ async function scanSingleRepo(
   }
 
   // Check unborn HEAD
-  const headRes = await readGit(
-    gitPath,
-    entry.rootPath,
-    ["-c", "core.fsmonitor=false", "rev-parse", "--verify", "HEAD"],
-    { timeoutMs: SCAN_TIMEOUT_MS, env: SCAN_ENV },
-  );
+  const headRes = await gitScan(gitPath, entry.rootPath, ["rev-parse", "--verify", "HEAD"]);
   if (!headRes.ok) {
     return {
       commits: [],
@@ -242,12 +233,7 @@ async function scanSingleRepo(
   }
 
   // Cache key: repoKey | sha(for-each-ref refs/heads refs/remotes) | identitySetHash | windowStart
-  const refsRes = await readGit(
-    gitPath,
-    entry.rootPath,
-    ["-c", "core.fsmonitor=false", "for-each-ref", "refs/heads", "refs/remotes"],
-    { timeoutMs: SCAN_TIMEOUT_MS, env: SCAN_ENV },
-  );
+  const refsRes = await gitScan(gitPath, entry.rootPath, ["for-each-ref", "refs/heads", "refs/remotes"]);
   const refsHash = fnv1a32(refsRes.ok ? refsRes.value : "");
   const cacheKey = `${entry.repoKey}|${refsHash}|${identitySetHash}|${windowStart}|${today}`;
   const cached = repoScanCache.get(entry.repoKey);
@@ -258,23 +244,13 @@ async function scanSingleRepo(
   const hints: LocalRepoHint[] = [];
 
   // Shallow check
-  const shallowRes = await readGit(
-    gitPath,
-    entry.rootPath,
-    ["-c", "core.fsmonitor=false", "rev-parse", "--is-shallow-repository"],
-    { timeoutMs: SCAN_TIMEOUT_MS, env: SCAN_ENV },
-  );
+  const shallowRes = await gitScan(gitPath, entry.rootPath, ["rev-parse", "--is-shallow-repository"]);
   if (shallowRes.ok && shallowRes.value.trim() === "true") {
     hints.push("SHALLOW");
   }
 
   // Remote & default ref resolution
-  const remotesRes = await readGit(
-    gitPath,
-    entry.rootPath,
-    ["-c", "core.fsmonitor=false", "remote"],
-    { timeoutMs: SCAN_TIMEOUT_MS, env: SCAN_ENV },
-  );
+  const remotesRes = await gitScan(gitPath, entry.rootPath, ["remote"]);
   const remotes = remotesRes.ok
     ? remotesRes.value
         .split(/\r?\n/)
@@ -285,12 +261,7 @@ async function scanSingleRepo(
 
   let ghRemote: GitHubRemote | undefined;
   for (const rName of remotes) {
-    const urlRes = await readGit(
-      gitPath,
-      entry.rootPath,
-      ["-c", "core.fsmonitor=false", "remote", "get-url", rName],
-      { timeoutMs: SCAN_TIMEOUT_MS, env: SCAN_ENV },
-    );
+    const urlRes = await gitScan(gitPath, entry.rootPath, ["remote", "get-url", rName]);
     if (urlRes.ok) {
       const parsed = parseGitHubRemote(urlRes.value.trim());
       if (parsed) {
@@ -305,12 +276,7 @@ async function scanSingleRepo(
 
   let defaultRef: string | undefined;
   if (primaryRemote) {
-    const symRes = await readGit(
-      gitPath,
-      entry.rootPath,
-      ["-c", "core.fsmonitor=false", "symbolic-ref", "-q", "--short", `refs/remotes/${primaryRemote}/HEAD`],
-      { timeoutMs: SCAN_TIMEOUT_MS, env: SCAN_ENV },
-    );
+    const symRes = await gitScan(gitPath, entry.rootPath, ["symbolic-ref", "-q", "--short", `refs/remotes/${primaryRemote}/HEAD`]);
     if (symRes.ok && symRes.value.trim()) {
       defaultRef = symRes.value.trim();
     }
@@ -319,12 +285,7 @@ async function scanSingleRepo(
   if (!defaultRef) {
     hints.push("NO_REMOTE_DEFAULT_REF");
   } else {
-    const headBranchRes = await readGit(
-      gitPath,
-      entry.rootPath,
-      ["-c", "core.fsmonitor=false", "symbolic-ref", "--short", "HEAD"],
-      { timeoutMs: SCAN_TIMEOUT_MS, env: SCAN_ENV },
-    );
+    const headBranchRes = await gitScan(gitPath, entry.rootPath, ["symbolic-ref", "--short", "HEAD"]);
     const defaultShort = defaultRef.includes("/")
       ? defaultRef.slice(defaultRef.indexOf("/") + 1)
       : defaultRef;

@@ -18,15 +18,18 @@ vi.mock("../../src/host/runner", async (importOriginal) => {
     ...actual,
     runGit: vi.fn().mockImplementation((_gitPath: string, argv: readonly string[]) => {
       if (argv[0] === "--version") {
-        return Promise.resolve({ stdout: "git version 2.40.0\n", stderr: "", code: 0 });
+        return Promise.resolve({ ok: true, stdout: "git version 2.40.0\n", stderr: "", code: 0 });
       }
       if (argv[0] === "config") {
-        return Promise.resolve({ stdout: "user@example.com\n", stderr: "", code: 0 });
+        return Promise.resolve({ ok: true, stdout: "user@example.com\n", stderr: "", code: 0 });
       }
       if (argv[0] === "log") {
-        return Promise.resolve({ stdout: "1772625600\n", stderr: "", code: 0 });
+        return Promise.resolve({ ok: true, stdout: "1772625600\n", stderr: "", code: 0 });
       }
-      return Promise.resolve({ stdout: "", stderr: "", code: 0 });
+      if (argv.includes("rev-parse")) {
+        return Promise.resolve({ ok: true, stdout: ".git\n", stderr: "", code: 0 });
+      }
+      return Promise.resolve({ ok: true, stdout: "", stderr: "", code: 0 });
     }),
   };
 });
@@ -380,5 +383,107 @@ describe("CommitPanelProvider webview handshake & debounce", () => {
     });
 
     provider.dispose();
+  });
+
+  it("rejects bulk.run with BULK_PLAN_CHANGED when expectedPlanHash does not match", async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const cp = await import("node:child_process");
+    const { StateStore } = await import("../../src/host/stateStore");
+    const { GitHubAuthService } = await import("../../src/host/githubAuth");
+
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "gitflux-pp-bulk-")));
+    try {
+      cp.execFileSync("git", ["init", "-q"], { cwd: dir });
+      cp.execFileSync("git", ["config", "user.name", "Test"], { cwd: dir });
+      cp.execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: dir });
+      fs.writeFileSync(path.join(dir, "a.txt"), "1");
+      cp.execFileSync("git", ["add", "a.txt"], { cwd: dir });
+      cp.execFileSync("git", ["commit", "-q", "-m", "init"], { cwd: dir });
+      fs.writeFileSync(path.join(dir, "b.txt"), "2");
+
+      const mockGit = createMockGit();
+      const mockRepo = mockGit.gitApi.repositories[0];
+      if (!mockRepo) throw new Error("missing mock repo");
+      Object.defineProperty(mockRepo, "rootUri", { value: vscode.Uri.file(dir) });
+      (mockRepo.state as { workingTreeChanges: unknown[] }).workingTreeChanges = [
+        { uri: vscode.Uri.file(`${dir}/b.txt`), status: 7 }, // UNTRACKED
+      ];
+      mockGetGitApi.mockResolvedValue(mockGit.gitApi);
+
+      const map = new Map<string, unknown>();
+      const memento: vscode.Memento = {
+        keys: () => Array.from(map.keys()),
+        get: ((k: string) => map.get(k)) as vscode.Memento["get"],
+        update: (k, v) => {
+          map.set(k, v);
+          return Promise.resolve();
+        },
+      };
+      const store = new StateStore(memento);
+      const auth = new GitHubAuthService(dir, {} as vscode.SecretStorage, {
+        getSession: () => Promise.resolve(undefined),
+        getSecret: () => Promise.resolve(undefined),
+        storeSecret: () => Promise.resolve(),
+        deleteSecret: () => Promise.resolve(),
+        showInputBox: () => Promise.resolve(undefined),
+        checkGhCliStatus: () => Promise.resolve(false),
+      });
+
+      const outputChannel = vscode.window.createOutputChannel("test");
+      const provider = new CommitPanelProvider(vscode.Uri.file("/ext"), outputChannel, {
+        stateStore: store,
+        authService: auth,
+        globalStoragePath: dir,
+      });
+      const mockView = createMockWebviewView();
+      await provider.resolveWebviewView(
+        mockView.view as unknown as vscode.WebviewView,
+        {} as unknown as vscode.WebviewViewResolveContext,
+        {} as unknown as vscode.CancellationToken,
+      );
+      await mockView.sendMessage({ type: "ready", protocolVersion: 2 });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      await mockView.sendMessage({ type: "bulk.load" });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const optsMsg = mockView.messages.find((m) => m.type === "bulk.options");
+      expect(optsMsg?.type).toBe("bulk.options");
+      if (!optsMsg || !("repos" in optsMsg)) return;
+      const repoKey = optsMsg.repos[0]?.repoKey ?? "";
+
+      mockView.messages.length = 0;
+      await mockView.sendMessage({
+        type: "bulk.run",
+        requestId: "req-mismatch",
+        expectedPlanHash: "00000000",
+        draft: {
+          selections: [{ repoKey, paths: ["b.txt"] }],
+          lookbackDays: 10,
+          maxPerDay: 1,
+          skipWeekends: false,
+          strategy: "newest-first",
+          gapSource: "both",
+          messageTemplate: "chore({repo}): {name}",
+          offsetMode: "local",
+          fixedOffsetMinutes: 0,
+          offsetMinutesByUtcDay: {},
+          seed: 42,
+          pushAfter: false,
+        },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+
+      const resMsg = mockView.messages.find((m) => m.type === "bulk.result");
+      expect(resMsg).toMatchObject({
+        type: "bulk.result",
+        requestId: "req-mismatch",
+        result: { ok: false, code: "BULK_PLAN_CHANGED" },
+      });
+      provider.dispose();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

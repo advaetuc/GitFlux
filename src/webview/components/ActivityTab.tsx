@@ -9,11 +9,12 @@ interface ActivityTabProps {
   readonly progress: { readonly completed: number; readonly total: number; readonly repoName: string } | undefined;
   readonly error: string | undefined;
   readonly onUseDate: (day: UtcDay) => void;
+  readonly onPlanBulk: (day: UtcDay) => void;
 }
 
 const MAX_CHIP_REPOS = 12;
 
-export function ActivityTab({ data, progress, error, onUseDate }: ActivityTabProps) {
+export function ActivityTab({ data, progress, error, onUseDate, onPlanBulk }: ActivityTabProps) {
   const vscode = getVsCodeApi();
   const [sourceMode, setSourceMode] = useState<ActivitySourceMode>("local");
   const [repoFilter, setRepoFilter] = useState<string>("ALL");
@@ -236,6 +237,15 @@ export function ActivityTab({ data, progress, error, onUseDate }: ActivityTabPro
             }}
           >
             Use this date
+          </button>
+          <button
+            type="button"
+            class="btn-secondary btn-compact"
+            onClick={() => {
+              onPlanBulk(activeDay);
+            }}
+          >
+            Plan Bulk from here
           </button>
         </div>
         <div class="identity-muted">

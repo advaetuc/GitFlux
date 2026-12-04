@@ -10,7 +10,7 @@ import type {
   HostEnv,
   ActionResult,
 } from "../shared/protocol";
-import { getGitApi, isGitVersionSupported } from "./gitApi";
+import { getGitApi, isGitVersionSupported, openExternalRepository } from "./gitApi";
 import { buildRepoSnapshot, buildHeadState } from "./repoState";
 import { detectShell } from "./shell";
 import { runGit, executePlan, executeAmendPlan, isHeadPublished } from "./runner";
@@ -29,6 +29,7 @@ import {
   CONFIG_IDENTITY_REQUIRE_VERIFIED,
   CONFIG_REPOS_SCAN_ROOTS,
   CONFIG_REPOS_SCAN_MAX_DEPTH,
+  CONFIG_BULK_MAX_COMMITS,
   COMMAND_REPOS_ADD,
   VIEW_ID,
 } from "./ids";
@@ -36,6 +37,17 @@ import type { ActivityData, HeadState, ShellKind, ShellSetting } from "../core/t
 import type { API as GitAPI, Repository } from "./vendor/git";
 import { buildConfirmationKey, inspectIdentity } from "./identityService";
 import { buildActivityData, checkReposEligibility } from "./activityService";
+import {
+  executeBulkPlan,
+  getUndoableRuns,
+  listBulkRepoOptions,
+  parseWorkingWindow,
+  planBulkFromDraft,
+  readBulkRunRecords,
+  undoBulkRun,
+} from "./bulkRunner";
+import { discoverRepos, ensureRepoWriteConsent } from "./repoSet";
+import type { BulkRepoOption } from "../shared/protocol";
 import type { GitHubAuthService, ProviderSetting } from "./githubAuth";
 import type { StateStore } from "./stateStore";
 
@@ -62,6 +74,8 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
   private readonly repoSubscriptions = new Map<string, vscode.Disposable>();
   private readonly repoDebounceTimers = new Map<string, NodeJS.Timeout>();
   private lastActivityData?: ActivityData | undefined;
+  private lastBulkOptions: readonly BulkRepoOption[] = [];
+  private readonly bulkAborts = new Map<string, AbortController>();
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -75,6 +89,32 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
     void this.initGit();
   }
 
+  private async inspectRepoIdentity(repo: Repository, includeRemotes = true, runPublicProbe = false) {
+    if (!this.v2Deps?.stateStore || !this.v2Deps.authService) {
+      throw new Error("v2Deps missing");
+    }
+    const gitApi = this.gitApi ?? (await getGitApi());
+    const cfg = vscode.workspace.getConfiguration();
+    const providerSetting = cfg.get<ProviderSetting>(CONFIG_GITHUB_PROVIDER, "auto");
+    const remoteUrls = includeRemotes
+      ? repo.state.remotes
+          .flatMap((r) => [r.fetchUrl, r.pushUrl])
+          .filter((u): u is string => typeof u === "string" && u.length > 0)
+      : [];
+    const head = buildHeadState(repo);
+    return inspectIdentity({
+      gitPath: gitApi?.git.path ?? "git",
+      repoRoot: repo.rootUri.fsPath,
+      remoteUrls,
+      ...(head.kind === "branch" ? { currentBranch: head.name } : {}),
+      providerSetting,
+      authService: this.v2Deps.authService,
+      stateStore: this.v2Deps.stateStore,
+      globalStoragePath: this.v2Deps.globalStoragePath ?? repo.rootUri.fsPath,
+      runPublicProbe,
+    });
+  }
+
   public async refreshIdentity(runPublicProbe = false): Promise<void> {
     if (!this.webviewReady || !this.v2Deps?.stateStore || !this.v2Deps.authService) {
       return;
@@ -83,25 +123,7 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
     const repo = this.getActiveRepository(gitApi);
     if (!repo) return;
 
-    const cfg = vscode.workspace.getConfiguration();
-    const providerSetting = cfg.get<ProviderSetting>(CONFIG_GITHUB_PROVIDER, "auto");
-    const remoteUrls = repo.state.remotes
-      .flatMap((r) => [r.fetchUrl, r.pushUrl])
-      .filter((u): u is string => typeof u === "string" && u.length > 0);
-    const head = buildHeadState(repo);
-    const currentBranch = head.kind === "branch" ? head.name : undefined;
-
-    const report = await inspectIdentity({
-      gitPath: gitApi?.git.path ?? "git",
-      repoRoot: repo.rootUri.fsPath,
-      remoteUrls,
-      ...(currentBranch !== undefined ? { currentBranch } : {}),
-      providerSetting,
-      authService: this.v2Deps.authService,
-      stateStore: this.v2Deps.stateStore,
-      globalStoragePath: this.v2Deps.globalStoragePath ?? repo.rootUri.fsPath,
-      runPublicProbe,
-    });
+    const report = await this.inspectRepoIdentity(repo, true, runPublicProbe);
 
     this.postMessage({
       type: "identity.report",
@@ -115,7 +137,7 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
       return;
     }
     const gitApi = this.gitApi ?? (await getGitApi());
-    const cfg = vscode.workspace.getConfiguration();
+    const { cfg } = this.getBulkConfig();
     const providerSetting = cfg.get<ProviderSetting>(CONFIG_GITHUB_PROVIDER, "auto");
     const extraEmails = cfg.get<readonly string[]>(CONFIG_IDENTITY_EXTRA_EMAILS, []);
     const scanRoots = cfg.get<readonly string[]>(CONFIG_REPOS_SCAN_ROOTS, []);
@@ -533,165 +555,16 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
         break;
       }
 
-      case "copy": {
-        const repo = gitApi?.repositories.find((r) => r.rootUri.fsPath === msg.draft.repoId);
-        if (!repo) {
-          this.postMessage({
-            type: "result",
-            requestId: msg.requestId,
-            result: { ok: false, code: "INTERNAL", message: "Repository not found", rolledBack: false },
-          });
-          return;
-        }
-
-        // Freshness rule: build fresh snapshot immediately before planning
-        const freshSnapshot = await buildRepoSnapshot(repo, msg.draft.repoId);
-        const planRes = buildCommitPlan({
-          repoRoot: freshSnapshot.repoRoot,
-          head: freshSnapshot.head,
-          remotes: freshSnapshot.remotes,
-          blockers: freshSnapshot.blockers,
-          files: freshSnapshot.files,
-          selectedPaths: msg.draft.paths,
-          message: msg.draft.message,
-          when: msg.draft.when,
-          push: msg.draft.push,
-        });
-
-        if (!planRes.ok) {
-          this.postMessage({
-            type: "result",
-            requestId: msg.requestId,
-            result: { ok: false, code: planRes.error.code, message: planRes.error.detail, rolledBack: false },
-          });
-          return;
-        }
-
-        const effective = resolveEffectiveShell(msg.draft.shell, env.shellSetting, env.detectedShell);
-        if (effective === "none") {
-          this.postMessage({
-            type: "result",
-            requestId: msg.requestId,
-            result: { ok: false, code: "UNSUPPORTED_SHELL", message: "Select a shell dialect", rolledBack: false },
-          });
-          return;
-        }
-
-        const renderRes = renderShell(planRes.value, effective, {
-          includeRepoDir: env.includeRepoDirInCopy,
-        });
-
-        if (!renderRes.ok) {
-          const detail =
-            renderRes.error.code === "UNSAFE_CHARACTER"
-              ? `Not allowed in ${effective} commands: ${renderRes.error.character}. Use Run Now or another shell.`
-              : `Command too long (${String(renderRes.error.length)} / ${String(renderRes.error.limit)}).`;
-          this.postMessage({
-            type: "result",
-            requestId: msg.requestId,
-            result: { ok: false, code: renderRes.error.code, message: detail, rolledBack: false },
-          });
-          return;
-        }
-
-        await vscode.env.clipboard.writeText(renderRes.value.singleLine);
-        this.postMessage({
-          type: "result",
-          requestId: msg.requestId,
-          result: { ok: true, action: "copy" },
-        });
-        break;
-      }
-
+      case "copy":
       case "sendToTerminal": {
-        const repo = gitApi?.repositories.find((r) => r.rootUri.fsPath === msg.draft.repoId);
-        if (!repo) {
-          this.postMessage({
-            type: "result",
-            requestId: msg.requestId,
-            result: { ok: false, code: "INTERNAL", message: "Repository not found", rolledBack: false },
-          });
-          return;
-        }
-
-        const effective = resolveEffectiveShell(msg.draft.shell, env.shellSetting, env.detectedShell);
-        // AM-11: Send to Terminal only when dialects match
-        if (env.detectedShell === "unsupported" || effective !== env.detectedShell) {
-          this.postMessage({
-            type: "result",
-            requestId: msg.requestId,
-            result: {
-              ok: false,
-              code: "UNSUPPORTED_SHELL",
-              message: `Shell dialect mismatch: terminal is '${env.detectedShell}' but selected is '${effective}'. Shell override applies to Copy only.`,
-              rolledBack: false,
-            },
-          });
-          return;
-        }
-
-        const freshSnapshot = await buildRepoSnapshot(repo, msg.draft.repoId);
-        const planRes = buildCommitPlan({
-          repoRoot: freshSnapshot.repoRoot,
-          head: freshSnapshot.head,
-          remotes: freshSnapshot.remotes,
-          blockers: freshSnapshot.blockers,
-          files: freshSnapshot.files,
-          selectedPaths: msg.draft.paths,
-          message: msg.draft.message,
-          when: msg.draft.when,
-          push: msg.draft.push,
-        });
-
-        if (!planRes.ok) {
-          this.postMessage({
-            type: "result",
-            requestId: msg.requestId,
-            result: { ok: false, code: planRes.error.code, message: planRes.error.detail, rolledBack: false },
-          });
-          return;
-        }
-
-        const renderRes = renderShell(planRes.value, effective, {
-          includeRepoDir: false,
-        });
-
-        if (!renderRes.ok) {
-          const detail =
-            renderRes.error.code === "UNSAFE_CHARACTER"
-              ? `Not allowed in ${effective} commands: ${renderRes.error.character}. Use Run Now or another shell.`
-              : `Command too long (${String(renderRes.error.length)} / ${String(renderRes.error.limit)}).`;
-          this.postMessage({
-            type: "result",
-            requestId: msg.requestId,
-            result: { ok: false, code: renderRes.error.code, message: detail, rolledBack: false },
-          });
-          return;
-        }
-
-        sendCommandToTerminal(
-          msg.draft.repoId,
-          freshSnapshot.name,
-          freshSnapshot.repoRoot,
-          renderRes.value.singleLine,
-        );
-
-        this.postMessage({
-          type: "result",
-          requestId: msg.requestId,
-          result: { ok: true, action: "sendToTerminal" },
-        });
+        await this.handleShellAction(msg.type, msg.requestId, msg.draft, env, gitApi);
         break;
       }
 
       case "run": {
         const repo = gitApi?.repositories.find((r) => r.rootUri.fsPath === msg.draft.repoId);
         if (!repo) {
-          this.postMessage({
-            type: "result",
-            requestId: msg.requestId,
-            result: { ok: false, code: "INTERNAL", message: "Repository not found", rolledBack: false },
-          });
+          this.postResultError(msg.requestId, "INTERNAL", "Repository not found");
           return;
         }
 
@@ -709,20 +582,12 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
         });
 
         if (!planRes.ok) {
-          this.postMessage({
-            type: "result",
-            requestId: msg.requestId,
-            result: { ok: false, code: planRes.error.code, message: planRes.error.detail, rolledBack: false },
-          });
+          this.postResultError(msg.requestId, planRes.error.code, planRes.error.detail);
           return;
         }
 
         if (!gitApi) {
-          this.postMessage({
-            type: "result",
-            requestId: msg.requestId,
-            result: { ok: false, code: "INTERNAL", message: "Git API unavailable", rolledBack: false },
-          });
+          this.postResultError(msg.requestId, "INTERNAL", "Git API unavailable");
           return;
         }
 
@@ -730,114 +595,49 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
           .getConfiguration()
           .get<boolean>(CONFIG_IDENTITY_REQUIRE_VERIFIED, false);
         if (requireVerified && this.v2Deps?.stateStore && this.v2Deps.authService) {
-          const providerSetting = vscode.workspace
-            .getConfiguration()
-            .get<ProviderSetting>(CONFIG_GITHUB_PROVIDER, "auto");
-          const remoteUrls = repo.state.remotes
-            .flatMap((r) => [r.fetchUrl, r.pushUrl])
-            .filter((u): u is string => typeof u === "string" && u.length > 0);
-          const idReport = await inspectIdentity({
-            gitPath: gitApi.git.path,
-            repoRoot: repo.rootUri.fsPath,
-            remoteUrls,
-            ...(freshSnapshot.head.kind === "branch" ? { currentBranch: freshSnapshot.head.name } : {}),
-            providerSetting,
-            authService: this.v2Deps.authService,
-            stateStore: this.v2Deps.stateStore,
-            globalStoragePath: this.v2Deps.globalStoragePath ?? repo.rootUri.fsPath,
-          });
+          const idReport = await this.inspectRepoIdentity(repo, true);
           if (idReport.verdict !== "VERIFIED" && !idReport.confirmed) {
-            this.postMessage({
-              type: "result",
-              requestId: msg.requestId,
-              result: {
-                ok: false,
-                code: "IDENTITY_NOT_VERIFIED",
-                message: "Commit identity is not verified or confirmed (gitflux.identity.requireVerified is enabled).",
-                rolledBack: false,
-              },
-            });
+            this.postResultError(
+              msg.requestId,
+              "IDENTITY_NOT_VERIFIED",
+              "Commit identity is not verified or confirmed (gitflux.identity.requireVerified is enabled).",
+            );
             return;
           }
         }
 
-        const abortController = new AbortController();
-        this.activeRuns.set(msg.requestId, abortController);
-
-        let result: ActionResult;
-        try {
-          result = await executePlan(
+        const result = await this.runWithAbort(msg.requestId, (signal) =>
+          executePlan(
             gitApi.git.path,
             repo,
             msg.draft.repoId,
             planRes.value,
             (step, status) => {
-              this.postMessage({
-                type: "progress",
-                requestId: msg.requestId,
-                step,
-                status,
-              });
+              this.postMessage({ type: "progress", requestId: msg.requestId, step, status });
             },
-            abortController.signal,
-          );
-        } finally {
-          this.activeRuns.delete(msg.requestId);
-        }
-
-        this.postMessage({
-          type: "result",
-          requestId: msg.requestId,
+            signal,
+          ),
+        );
+        await this.finishRepoRun(
+          msg.requestId,
+          repo,
+          msg.draft.repoId,
+          gitApi.git.path,
           result,
-        });
-
-        // Push fresh snapshot immediately so committed files clear from the UI
-        try {
-          const postRunSnapshot = await buildRepoSnapshot(repo, msg.draft.repoId);
-          this.postMessage({ type: "snapshot", snapshot: postRunSnapshot });
-          if (result.ok) {
-            void this.pushActivity(repo, postRunSnapshot.head);
-          }
-        } catch {
-          // If repo state reading fails, ignore
-        }
-
-        // Display results to user
-        if (!result.ok) {
-          if (this.view && !this.view.visible) {
-            void vscode.window.showErrorMessage(result.message);
-          }
-        } else if (result.action === "run") {
-          const shortSha = result.commitSha.slice(0, 7);
-          const iso = planRes.value.timestamp.iso;
-          void vscode.window
-            .showInformationMessage(`Committed ${shortSha} at ${iso}`, "Copy SHA")
-            .then((selected) => {
-              if (selected === "Copy SHA") {
-                void vscode.env.clipboard.writeText(result.commitSha);
-              }
-            });
-        }
+          (sha) => `Committed ${sha.slice(0, 7)} at ${planRes.value.timestamp.iso}`,
+        );
         break;
       }
 
       case "amendHead": {
         const repo = gitApi?.repositories.find((r) => r.rootUri.fsPath === msg.draft.repoId);
         if (!repo) {
-          this.postMessage({
-            type: "result",
-            requestId: msg.requestId,
-            result: { ok: false, code: "INTERNAL", message: "Repository not found", rolledBack: false },
-          });
+          this.postResultError(msg.requestId, "INTERNAL", "Repository not found");
           return;
         }
 
         if (!gitApi) {
-          this.postMessage({
-            type: "result",
-            requestId: msg.requestId,
-            result: { ok: false, code: "INTERNAL", message: "Git API unavailable", rolledBack: false },
-          });
+          this.postResultError(msg.requestId, "INTERNAL", "Git API unavailable");
           return;
         }
 
@@ -854,70 +654,30 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
         });
 
         if (!planRes.ok) {
-          this.postMessage({
-            type: "result",
-            requestId: msg.requestId,
-            result: { ok: false, code: planRes.error.code, message: planRes.error.detail, rolledBack: false },
-          });
+          this.postResultError(msg.requestId, planRes.error.code, planRes.error.detail);
           return;
         }
 
-        const abortController = new AbortController();
-        this.activeRuns.set(msg.requestId, abortController);
-
-        let result: ActionResult;
-        try {
-          result = await executeAmendPlan(
+        const result = await this.runWithAbort(msg.requestId, (signal) =>
+          executeAmendPlan(
             gitApi.git.path,
             repo,
             msg.draft.repoId,
             planRes.value,
             (step, status) => {
-              this.postMessage({
-                type: "progress",
-                requestId: msg.requestId,
-                step,
-                status,
-              });
+              this.postMessage({ type: "progress", requestId: msg.requestId, step, status });
             },
-            abortController.signal,
-          );
-        } finally {
-          this.activeRuns.delete(msg.requestId);
-        }
-
-        this.postMessage({
-          type: "result",
-          requestId: msg.requestId,
+            signal,
+          ),
+        );
+        await this.finishRepoRun(
+          msg.requestId,
+          repo,
+          msg.draft.repoId,
+          gitApi.git.path,
           result,
-        });
-
-        // Push fresh snapshot immediately
-        try {
-          const postRunSnapshot = await buildRepoSnapshot(repo, msg.draft.repoId, undefined, gitApi.git.path);
-          this.postMessage({ type: "snapshot", snapshot: postRunSnapshot });
-          if (result.ok) {
-            void this.pushActivity(repo, postRunSnapshot.head);
-          }
-        } catch {
-          // If repo state reading fails, ignore
-        }
-
-        // Display results to user
-        if (!result.ok) {
-          if (this.view && !this.view.visible) {
-            void vscode.window.showErrorMessage(result.message);
-          }
-        } else if (result.action === "amendHead") {
-          const shortSha = result.commitSha.slice(0, 7);
-          void vscode.window
-            .showInformationMessage(`Rewrote the date of local commit ${shortSha}.`, "Copy SHA")
-            .then((selected) => {
-              if (selected === "Copy SHA") {
-                void vscode.env.clipboard.writeText(result.commitSha);
-              }
-            });
-        }
+          (sha) => `Rewrote the date of local commit ${sha.slice(0, 7)}.`,
+        );
         break;
       }
 
@@ -934,7 +694,90 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
           void this.refreshIdentity();
         } else if (msg.tab === "activity") {
           void this.refreshActivityMap();
+        } else if (msg.tab === "bulk") {
+          void this.handleBulkLoad();
         }
+        break;
+      }
+
+      case "bulk.load": {
+        await this.handleBulkLoad();
+        break;
+      }
+
+      case "bulk.preview": {
+        const { maxCommits, window } = this.getBulkConfig();
+        const res = planBulkFromDraft({
+          draft: msg.draft,
+          repoOptions: this.lastBulkOptions,
+          activityData: this.lastActivityData,
+          maxCommits,
+          window,
+        });
+        if (!res.ok) {
+          this.postMessage({
+            type: "bulk.previewResult",
+            result: { ok: false, code: res.error.code, message: res.error.message },
+          });
+          return;
+        }
+        const nameByKey = new Map(this.lastBulkOptions.map((r) => [r.repoKey, r.name]));
+        this.postMessage({
+          type: "bulk.previewResult",
+          result: {
+            ok: true,
+            planHash: res.value.planHash,
+            totalCommits: res.value.totalCommits,
+            usedDays: res.value.usedDays,
+            rows: res.value.commits.map((c) => ({
+              repoKey: c.repoKey,
+              repoName: nameByKey.get(c.repoKey) ?? c.repoKey,
+              path: c.paths[c.paths.length - 1] ?? "",
+              day: c.day,
+              iso: c.timestamp.iso,
+              subject: c.message.paragraphs[0],
+            })),
+            warnings: [],
+          },
+        });
+        break;
+      }
+
+      case "bulk.run": {
+        await this.handleBulkRun(msg.requestId, msg.draft, msg.expectedPlanHash);
+        break;
+      }
+
+      case "bulk.undo": {
+        if (!this.v2Deps?.stateStore) return;
+        const gitApiLocal = this.gitApi ?? (await getGitApi());
+        const records = readBulkRunRecords(this.v2Deps.stateStore);
+        const target = records.find((r) => r.runId === msg.runId);
+        const repoMap = new Map<string, Repository>();
+        if (gitApiLocal && target) {
+          for (const rec of target.repos) {
+            const opened = await openExternalRepository(gitApiLocal, rec.repoRoot);
+            if (opened) repoMap.set(rec.repoKey, opened);
+          }
+        }
+        const undoRes = await undoBulkRun(
+          gitApiLocal?.git.path ?? "git",
+          repoMap,
+          msg.runId,
+          this.v2Deps.stateStore,
+        );
+        this.postMessage({
+          type: "bulk.undoResult",
+          ok: undoRes.ok,
+          runId: msg.runId,
+          message: undoRes.ok ? "Undid bulk commits." : undoRes.message,
+        });
+        await this.handleBulkLoad();
+        break;
+      }
+
+      case "bulk.cancel": {
+        this.bulkAborts.get(msg.requestId)?.abort();
         break;
       }
 
@@ -1027,18 +870,7 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
       case "identity.confirm": {
         const repo = this.getActiveRepository(gitApi);
         if (repo && this.v2Deps?.stateStore && this.v2Deps.authService) {
-          const providerSetting = vscode.workspace
-            .getConfiguration()
-            .get<ProviderSetting>(CONFIG_GITHUB_PROVIDER, "auto");
-          const current = await inspectIdentity({
-            gitPath: gitApi?.git.path ?? "git",
-            repoRoot: repo.rootUri.fsPath,
-            remoteUrls: [],
-            providerSetting,
-            authService: this.v2Deps.authService,
-            stateStore: this.v2Deps.stateStore,
-            globalStoragePath: this.v2Deps.globalStoragePath ?? repo.rootUri.fsPath,
-          });
+          const current = await this.inspectRepoIdentity(repo, false);
           const login = msg.claimedLogin ?? current.account?.login;
           const key = buildConfirmationKey(login, current.commitIdentity.email);
           await this.v2Deps.stateStore.setIdentityConfirmed(key, msg.confirmed);
@@ -1049,6 +881,277 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
         }
         break;
       }
+    }
+  }
+
+  private async handleBulkLoad(): Promise<void> {
+    if (!this.webviewReady || !this.v2Deps?.stateStore) return;
+    const gitApi = this.gitApi ?? (await getGitApi());
+    const cfg = vscode.workspace.getConfiguration();
+    const workspaceRoots = (gitApi?.repositories ?? []).map((r) => r.rootUri.fsPath);
+    const scanRoots = cfg.get<readonly string[]>(CONFIG_REPOS_SCAN_ROOTS, []);
+    const scanMaxDepth = cfg.get<number>(CONFIG_REPOS_SCAN_MAX_DEPTH, 3);
+    const pinnedRoots = this.v2Deps.stateStore.getPinnedRepos();
+    const trustedRepos = new Set(this.v2Deps.stateStore.getTrustedRepos());
+    const gitPath = gitApi?.git.path ?? "git";
+
+    const discovered = await discoverRepos({
+      workspaceRoots,
+      scanRoots,
+      pinnedRoots,
+      scanMaxDepth,
+      gitPath,
+      trustedRepos,
+    });
+    const repos = await listBulkRepoOptions(gitPath, gitApi ?? undefined, discovered);
+    this.lastBulkOptions = repos;
+    this.postMessage({
+      type: "bulk.options",
+      repos,
+      maxCommits: cfg.get<number>(CONFIG_BULK_MAX_COMMITS, 60),
+      undoableRuns: getUndoableRuns(this.v2Deps.stateStore),
+    });
+  }
+
+  private async handleShellAction(
+    mode: "copy" | "sendToTerminal",
+    requestId: string,
+    draft: import("../shared/protocol").CommitDraft,
+    env: HostEnv,
+    gitApi: GitAPI | undefined,
+  ): Promise<void> {
+    const repo = gitApi?.repositories.find((r) => r.rootUri.fsPath === draft.repoId);
+    if (!repo) {
+      this.postResultError(requestId, "INTERNAL", "Repository not found");
+      return;
+    }
+
+    const effective = resolveEffectiveShell(draft.shell, env.shellSetting, env.detectedShell);
+    if (mode === "copy" && effective === "none") {
+      this.postResultError(requestId, "UNSUPPORTED_SHELL", "Select a shell dialect");
+      return;
+    }
+    if (mode === "sendToTerminal" && (env.detectedShell === "unsupported" || effective !== env.detectedShell)) {
+      this.postResultError(
+        requestId,
+        "UNSUPPORTED_SHELL",
+        `Shell dialect mismatch: terminal is '${env.detectedShell}' but selected is '${effective}'. Shell override applies to Copy only.`,
+      );
+      return;
+    }
+
+    const freshSnapshot = await buildRepoSnapshot(repo, draft.repoId);
+    const planRes = buildCommitPlan({
+      repoRoot: freshSnapshot.repoRoot,
+      head: freshSnapshot.head,
+      remotes: freshSnapshot.remotes,
+      blockers: freshSnapshot.blockers,
+      files: freshSnapshot.files,
+      selectedPaths: draft.paths,
+      message: draft.message,
+      when: draft.when,
+      push: draft.push,
+    });
+    if (!planRes.ok) {
+      this.postResultError(requestId, planRes.error.code, planRes.error.detail);
+      return;
+    }
+
+    const renderRes = renderShell(planRes.value, effective as ShellKind, {
+      includeRepoDir: mode === "copy" ? env.includeRepoDirInCopy : false,
+    });
+    if (!renderRes.ok) {
+      const detail =
+        renderRes.error.code === "UNSAFE_CHARACTER"
+          ? `Not allowed in ${effective} commands: ${renderRes.error.character}. Use Run Now or another shell.`
+          : `Command too long (${String(renderRes.error.length)} / ${String(renderRes.error.limit)}).`;
+      this.postResultError(requestId, renderRes.error.code, detail);
+      return;
+    }
+
+    if (mode === "copy") {
+      await vscode.env.clipboard.writeText(renderRes.value.singleLine);
+    } else {
+      sendCommandToTerminal(draft.repoId, freshSnapshot.name, freshSnapshot.repoRoot, renderRes.value.singleLine);
+    }
+    this.postMessage({ type: "result", requestId, result: { ok: true, action: mode } });
+  }
+
+  private async runWithAbort<T>(requestId: string, fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    const ac = new AbortController();
+    this.activeRuns.set(requestId, ac);
+    try {
+      return await fn(ac.signal);
+    } finally {
+      this.activeRuns.delete(requestId);
+    }
+  }
+
+  private async finishRepoRun(
+    requestId: string,
+    repo: Repository,
+    repoId: string,
+    gitPath: string,
+    result: ActionResult,
+    formatSuccess: (sha: string) => string,
+  ): Promise<void> {
+    this.postMessage({ type: "result", requestId, result });
+    try {
+      const snap = await buildRepoSnapshot(repo, repoId, undefined, gitPath);
+      this.postMessage({ type: "snapshot", snapshot: snap });
+      if (result.ok) void this.pushActivity(repo, snap.head);
+    } catch {
+      // ignore
+    }
+    if (!result.ok) {
+      if (this.view && !this.view.visible) void vscode.window.showErrorMessage(result.message);
+    } else if (result.action === "run" || result.action === "amendHead") {
+      const sha = result.commitSha;
+      void vscode.window.showInformationMessage(formatSuccess(sha), "Copy SHA").then((s) => {
+        if (s === "Copy SHA") void vscode.env.clipboard.writeText(sha);
+      });
+    }
+  }
+
+  private postResultError(requestId: string, code: import("../core/types").ErrorCode, message: string): void {
+    this.postMessage({
+      type: "result",
+      requestId,
+      result: { ok: false, code, message, rolledBack: false },
+    });
+  }
+
+  private postBulkError(
+    requestId: string,
+    code: import("../core/types").ErrorCode,
+    message: string,
+    total = 0,
+  ): void {
+    this.postMessage({
+      type: "bulk.result",
+      requestId,
+      result: { ok: false, runId: "", code, message, completed: 0, total, remaining: total, pushErrors: [] },
+    });
+  }
+
+  private getBulkConfig() {
+    const cfg = vscode.workspace.getConfiguration();
+    return {
+      cfg,
+      maxCommits: cfg.get<number>(CONFIG_BULK_MAX_COMMITS, 60),
+      window: parseWorkingWindow(
+        cfg.get<string>(CONFIG_WORKING_HOURS_START, "09:30"),
+        cfg.get<string>(CONFIG_WORKING_HOURS_END, "18:30"),
+      ),
+    };
+  }
+
+  private async handleBulkRun(
+    requestId: string,
+    draft: import("../shared/protocol").BulkDraft,
+    expectedPlanHash: string,
+  ): Promise<void> {
+    if (!this.v2Deps?.stateStore || !this.v2Deps.authService) return;
+    const gitApi = this.gitApi ?? (await getGitApi());
+    if (!gitApi) {
+      this.postBulkError(requestId, "INTERNAL", "Git API unavailable.");
+      return;
+    }
+
+    await this.refreshActivityMap();
+    await this.handleBulkLoad();
+
+    const { cfg, maxCommits, window } = this.getBulkConfig();
+
+    const planRes = planBulkFromDraft({
+      draft,
+      repoOptions: this.lastBulkOptions,
+      activityData: this.lastActivityData,
+      maxCommits,
+      window,
+    });
+
+    if (!planRes.ok) {
+      this.postBulkError(
+        requestId,
+        planRes.error.code === "TOO_MANY_COMMITS" ? "BULK_TOO_LARGE" : "INTERNAL",
+        planRes.error.message,
+      );
+      return;
+    }
+
+    const total = planRes.value.totalCommits;
+    if (planRes.value.planHash !== expectedPlanHash) {
+      this.postBulkError(
+        requestId,
+        "BULK_PLAN_CHANGED",
+        "Repository state or activity changed since preview. Please review and re-run.",
+        total,
+      );
+      return;
+    }
+
+    const optByKey = new Map(this.lastBulkOptions.map((r) => [r.repoKey, r]));
+    const selectedKeys = Array.from(new Set(planRes.value.commits.map((c) => c.repoKey)));
+    const requireVerified = cfg.get<boolean>(CONFIG_IDENTITY_REQUIRE_VERIFIED, false);
+
+    const identityLines: string[] = [];
+    for (const key of selectedKeys) {
+      const opt = optByKey.get(key);
+      if (!opt) continue;
+      const consented = await ensureRepoWriteConsent(key, opt.rootPath, opt.origin, this.v2Deps.stateStore);
+      if (!consented) {
+        this.postBulkError(requestId, "REPO_NOT_TRUSTED", `Write consent declined for ${opt.name}.`, total);
+        return;
+      }
+      const idRep = await this.inspectRepoIdentity({ rootUri: vscode.Uri.file(opt.rootPath), state: { remotes: [], HEAD: undefined } } as unknown as Repository, false);
+      if (requireVerified && idRep.verdict !== "VERIFIED" && !idRep.confirmed) {
+        this.postBulkError(
+          requestId,
+          "IDENTITY_NOT_VERIFIED",
+          `Commit identity for ${opt.name} is not verified or confirmed.`,
+          total,
+        );
+        return;
+      }
+      identityLines.push(`${opt.name}: ${idRep.commitIdentity.email || "(unset)"} (${idRep.verdict})`);
+    }
+
+    const firstDay = planRes.value.commits[0]?.day ?? "";
+    const lastDay = planRes.value.commits[planRes.value.commits.length - 1]?.day ?? "";
+    const confirmMsg = `Create ${String(total)} commits across ${String(selectedKeys.length)} repo(s) (${firstDay}..${lastDay})?\n\n${identityLines.join("\n")}\n\nHooks will run.`;
+    const choice = await vscode.window.showWarningMessage(confirmMsg, { modal: true }, "Create Commits");
+    if (choice !== "Create Commits") {
+      this.postBulkError(requestId, "CANCELLED", "Bulk run cancelled.", total);
+      return;
+    }
+
+    const repoMap = new Map<string, { readonly repo: Repository; readonly name: string }>();
+    for (const key of selectedKeys) {
+      const opt = optByKey.get(key);
+      if (!opt) continue;
+      const opened = await openExternalRepository(gitApi, opt.rootPath);
+      if (opened) repoMap.set(key, { repo: opened, name: opt.name });
+    }
+
+    const ac = new AbortController();
+    this.bulkAborts.set(requestId, ac);
+    try {
+      const runResult = await executeBulkPlan({
+        gitPath: gitApi.git.path,
+        plan: planRes.value,
+        repoMap,
+        pushAfter: draft.pushAfter,
+        stateStore: this.v2Deps.stateStore,
+        signal: ac.signal,
+        onProgress: (done, total, repoName, file) => {
+          this.postMessage({ type: "bulk.progress", requestId, done, total, repoName, file });
+        },
+      });
+      this.postMessage({ type: "bulk.result", requestId, result: runResult });
+      await this.handleBulkLoad();
+    } finally {
+      this.bulkAborts.delete(requestId);
     }
   }
 
@@ -1072,20 +1175,6 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
       vscode.Uri.joinPath(this.extensionUri, "dist", "webview", "codicon.css"),
     );
 
-    return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} data:; style-src ${webview.cspSource}; font-src ${webview.cspSource}; script-src 'nonce-${nonce}';">
-  <link rel="stylesheet" href="${codiconUri.toString()}">
-  <link rel="stylesheet" href="${styleUri.toString()}">
-  <title>Commit With Custom Date</title>
-</head>
-<body>
-  <div id="root"></div>
-  <script nonce="${nonce}" src="${scriptUri.toString()}"></script>
-</body>
-</html>`;
+    return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} data:; style-src ${webview.cspSource}; font-src ${webview.cspSource}; script-src 'nonce-${nonce}';"><link rel="stylesheet" href="${codiconUri.toString()}"><link rel="stylesheet" href="${styleUri.toString()}"><title>Commit With Custom Date</title></head><body><div id="root"></div><script nonce="${nonce}" src="${scriptUri.toString()}"></script></body></html>`;
   }
 }

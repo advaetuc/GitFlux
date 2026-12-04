@@ -326,4 +326,53 @@ describe("Behavioral Safety Claims", () => {
       }
     });
   });
+
+  describe("Phase 9 (v2 Backlog Spread §7.9) Safety Claims", () => {
+    it("bulkRunner.ts never emits --allow-empty, --hard, --no-verify, or --force and never writes file contents", async () => {
+      const fs = await import("node:fs");
+      const path = await import("node:path");
+      const src = fs.readFileSync(path.resolve(__dirname, "../../src/host/bulkRunner.ts"), "utf8");
+
+      expect(src).not.toContain("--allow-empty");
+      expect(src).not.toContain("--hard");
+      expect(src).not.toContain("--no-verify");
+      expect(src).not.toContain("--force");
+      expect(src).not.toMatch(/\b(?:writeFile|writeFileSync|appendFile|createWriteStream)\b/);
+    });
+
+    it("planBulk enforces maxCommits cap without silent truncation", async () => {
+      const { planBulk } = await import("../../src/core/bulkPlan");
+      const { parseUtcDay } = await import("../../src/core/utcDay");
+      const todayRes = parseUtcDay("2026-12-04");
+      if (!todayRes.ok) throw new Error("bad day");
+
+      const items = Array.from({ length: 5 }, (_, i) => ({
+        repoKey: "r1",
+        repoRoot: "/repo",
+        repoName: "repo",
+        path: `f${String(i)}.ts` as GitPath,
+        untracked: true,
+      }));
+
+      const res = planBulk({
+        items,
+        repoOrder: ["r1"],
+        today: todayRes.value,
+        lookbackDays: 10,
+        maxPerDay: 1,
+        maxCommits: 4,
+        skipWeekends: false,
+        strategy: "newest-first",
+        occupied: new Set(),
+        offsetMinutes: 0,
+        window: { startMinutes: 570, endMinutes: 1110 },
+        seed: 1,
+        messageTemplate: "chore: {name}",
+      });
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.error.code).toBe("TOO_MANY_COMMITS");
+      }
+    });
+  });
 });
