@@ -333,4 +333,31 @@ describe("draftReducer (Phase 3)", () => {
     // Recomputes offsetMinutes
     expect(typeof s3.draft.when.offsetMinutes).toBe("number");
   });
+
+  it("handles SET_TAB, ACTIVITY_PROGRESS, ACTIVITY_DATA, ACTIVITY_ERROR, and ActivityGrid keyboard navigation", async () => {
+    const { moveGridIndex } = await import("../../src/webview/draftReducer");
+    expect(moveGridIndex(10, "ArrowRight", 370)).toBe(17);
+    expect(moveGridIndex(10, "ArrowLeft", 370)).toBe(3);
+    expect(moveGridIndex(10, "ArrowDown", 370)).toBe(11);
+    expect(moveGridIndex(10, "ArrowUp", 370)).toBe(9);
+    expect(moveGridIndex(10, "Home", 370)).toBe(0);
+    expect(moveGridIndex(10, "End", 370)).toBe(370);
+    expect(moveGridIndex(0, "ArrowLeft", 370)).toBe(0);
+    expect(moveGridIndex(370, "ArrowRight", 370)).toBe(370);
+
+    let s = draftReducer(initialState, { type: "SET_TAB", tab: "activity" });
+    expect(s.activeTab).toBe("activity");
+
+    s = draftReducer(s, {
+      type: "ACTIVITY_PROGRESS",
+      completed: 1,
+      total: 4,
+      repoName: "GitFlux",
+    });
+    expect(s.activityProgress).toEqual({ completed: 1, total: 4, repoName: "GitFlux" });
+
+    s = draftReducer(s, { type: "ACTIVITY_ERROR", message: "scan failed" });
+    expect(s.activityProgress).toBeUndefined();
+    expect(s.activityError).toBe("scan failed");
+  });
 });

@@ -25,12 +25,17 @@ import {
   CONFIG_WORKING_HOURS_END,
   CONFIG_PUSH_DEFAULT_ENABLED,
   CONFIG_GITHUB_PROVIDER,
+  CONFIG_IDENTITY_EXTRA_EMAILS,
   CONFIG_IDENTITY_REQUIRE_VERIFIED,
+  CONFIG_REPOS_SCAN_ROOTS,
+  CONFIG_REPOS_SCAN_MAX_DEPTH,
+  COMMAND_REPOS_ADD,
   VIEW_ID,
 } from "./ids";
-import type { HeadState, ShellKind, ShellSetting } from "../core/types";
+import type { ActivityData, HeadState, ShellKind, ShellSetting } from "../core/types";
 import type { API as GitAPI, Repository } from "./vendor/git";
 import { buildConfirmationKey, inspectIdentity } from "./identityService";
+import { buildActivityData, checkReposEligibility } from "./activityService";
 import type { GitHubAuthService, ProviderSetting } from "./githubAuth";
 import type { StateStore } from "./stateStore";
 
@@ -56,6 +61,7 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
   private readonly gitSubscriptions: vscode.Disposable[] = [];
   private readonly repoSubscriptions = new Map<string, vscode.Disposable>();
   private readonly repoDebounceTimers = new Map<string, NodeJS.Timeout>();
+  private lastActivityData?: ActivityData | undefined;
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -102,6 +108,48 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
       repoId: repo.rootUri.fsPath,
       report,
     });
+  }
+
+  public async refreshActivityMap(): Promise<void> {
+    if (!this.webviewReady || !this.v2Deps?.stateStore || !this.v2Deps.authService) {
+      return;
+    }
+    const gitApi = this.gitApi ?? (await getGitApi());
+    const cfg = vscode.workspace.getConfiguration();
+    const providerSetting = cfg.get<ProviderSetting>(CONFIG_GITHUB_PROVIDER, "auto");
+    const extraEmails = cfg.get<readonly string[]>(CONFIG_IDENTITY_EXTRA_EMAILS, []);
+    const scanRoots = cfg.get<readonly string[]>(CONFIG_REPOS_SCAN_ROOTS, []);
+    const scanMaxDepth = cfg.get<number>(CONFIG_REPOS_SCAN_MAX_DEPTH, 3);
+    const workspaceRoots = (gitApi?.repositories ?? []).map((r) => r.rootUri.fsPath);
+    const pinnedRoots = this.v2Deps.stateStore.getPinnedRepos();
+
+    try {
+      const data = await buildActivityData({
+        gitPath: gitApi?.git.path ?? "git",
+        workspaceRoots,
+        scanRoots,
+        pinnedRoots,
+        scanMaxDepth,
+        extraEmails,
+        providerSetting,
+        authService: this.v2Deps.authService,
+        stateStore: this.v2Deps.stateStore,
+        globalStoragePath: this.v2Deps.globalStoragePath ?? workspaceRoots[0] ?? "",
+        onProgress: (completed, total, repoName) => {
+          this.postMessage({
+            type: "activity.progress",
+            completed,
+            total,
+            repoName,
+          });
+        },
+      });
+      this.lastActivityData = data;
+      this.postMessage({ type: "activity.data", data });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.postMessage({ type: "activity.error", message: msg });
+    }
   }
 
   public async initGit(): Promise<GitAPI | undefined> {
@@ -884,6 +932,47 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
       case "tab": {
         if (msg.tab === "identity") {
           void this.refreshIdentity();
+        } else if (msg.tab === "activity") {
+          void this.refreshActivityMap();
+        }
+        break;
+      }
+
+      case "activity.refresh": {
+        await this.refreshActivityMap();
+        break;
+      }
+
+      case "activity.checkEligibility": {
+        if (this.lastActivityData && this.v2Deps?.authService) {
+          const cfg = vscode.workspace.getConfiguration();
+          const providerSetting = cfg.get<ProviderSetting>(CONFIG_GITHUB_PROVIDER, "auto");
+          const updatedRepos = await checkReposEligibility({
+            repos: this.lastActivityData.repos,
+            providerSetting,
+            authService: this.v2Deps.authService,
+            globalStoragePath: this.v2Deps.globalStoragePath ?? "",
+          });
+          const updated: ActivityData = { ...this.lastActivityData, repos: updatedRepos };
+          this.lastActivityData = updated;
+          this.postMessage({ type: "activity.data", data: updated });
+        }
+        break;
+      }
+
+      case "activity.addRepo": {
+        await vscode.commands.executeCommand(COMMAND_REPOS_ADD);
+        await this.refreshActivityMap();
+        break;
+      }
+
+      case "activity.removeRepo": {
+        if (this.v2Deps?.stateStore) {
+          const existing = this.v2Deps.stateStore.getPinnedRepos();
+          await this.v2Deps.stateStore.setPinnedRepos(
+            existing.filter((p) => p !== msg.repoKey),
+          );
+          await this.refreshActivityMap();
         }
         break;
       }

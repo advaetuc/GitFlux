@@ -8,6 +8,7 @@ interface TabBarProps {
 const TABS: readonly { readonly id: Tab; readonly label: string }[] = [
   { id: "commit", label: "Commit" },
   { id: "identity", label: "Identity" },
+  { id: "activity", label: "Activity" },
 ];
 
 export function TabBar({ activeTab, onSelectTab }: TabBarProps) {

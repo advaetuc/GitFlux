@@ -7,6 +7,7 @@ export const COMMAND_OPEN_FOR_SELECTION = `${EXTENSION_ID}.openForSelection` as 
 export const COMMAND_SET_TOKEN = `${EXTENSION_ID}.github.setToken` as const;
 export const COMMAND_CLEAR_TOKEN = `${EXTENSION_ID}.github.clearToken` as const;
 export const COMMAND_CLEAR_DATA = `${EXTENSION_ID}.clearData` as const;
+export const COMMAND_REPOS_ADD = `${EXTENSION_ID}.repos.add` as const;
 
 export const REGISTERED_COMMANDS = [
   COMMAND_OPEN,
@@ -14,6 +15,7 @@ export const REGISTERED_COMMANDS = [
   COMMAND_SET_TOKEN,
   COMMAND_CLEAR_TOKEN,
   COMMAND_CLEAR_DATA,
+  COMMAND_REPOS_ADD,
 ] as const;
 
 export const VIEW_ID = `${EXTENSION_ID}.panel` as const;
@@ -26,6 +28,8 @@ export const CONFIG_TERMINAL_AUTO_RUN = `${EXTENSION_ID}.terminal.autoRun` as co
 export const CONFIG_GITHUB_PROVIDER = `${EXTENSION_ID}.github.provider` as const;
 export const CONFIG_IDENTITY_EXTRA_EMAILS = `${EXTENSION_ID}.identity.extraEmails` as const;
 export const CONFIG_IDENTITY_REQUIRE_VERIFIED = `${EXTENSION_ID}.identity.requireVerified` as const;
+export const CONFIG_REPOS_SCAN_ROOTS = `${EXTENSION_ID}.repos.scanRoots` as const;
+export const CONFIG_REPOS_SCAN_MAX_DEPTH = `${EXTENSION_ID}.repos.scanMaxDepth` as const;
 
 export const CONFIG_KEYS = [
   CONFIG_SHELL,
@@ -36,6 +40,8 @@ export const CONFIG_KEYS = [
   CONFIG_GITHUB_PROVIDER,
   CONFIG_IDENTITY_EXTRA_EMAILS,
   CONFIG_IDENTITY_REQUIRE_VERIFIED,
+  CONFIG_REPOS_SCAN_ROOTS,
+  CONFIG_REPOS_SCAN_MAX_DEPTH,
 ] as const;
 
 export const OUTPUT_CHANNEL_NAME = "Commit With Custom Date";

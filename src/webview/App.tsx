@@ -15,6 +15,7 @@ import { ReadinessChecklist } from "./components/ReadinessChecklist";
 import { TabBar } from "./components/TabBar";
 import { ConfirmPill } from "./components/ConfirmPill";
 import { IdentityTab } from "./components/IdentityTab";
+import { ActivityTab } from "./components/ActivityTab";
 
 let nextRequestId = 1;
 
@@ -25,7 +26,7 @@ export function App() {
 
   useEffect(() => {
     const saved = vscode.getState() as { activeTab?: Tab } | undefined;
-    if (saved?.activeTab === "identity" || saved?.activeTab === "commit") {
+    if (saved?.activeTab === "identity" || saved?.activeTab === "commit" || saved?.activeTab === "activity") {
       dispatch({ type: "SET_TAB", tab: saved.activeTab });
     }
     // Send ready handshake to host
@@ -82,6 +83,20 @@ export function App() {
             repoId: msg.repoId,
             report: msg.report,
           });
+          break;
+        case "activity.progress":
+          dispatch({
+            type: "ACTIVITY_PROGRESS",
+            completed: msg.completed,
+            total: msg.total,
+            repoName: msg.repoName,
+          });
+          break;
+        case "activity.data":
+          dispatch({ type: "ACTIVITY_DATA", data: msg.data });
+          break;
+        case "activity.error":
+          dispatch({ type: "ACTIVITY_ERROR", message: msg.message });
           break;
       }
     };
@@ -153,6 +168,16 @@ export function App() {
 
       {state.activeTab === "identity" ? (
         <IdentityTab report={state.identityReport} />
+      ) : state.activeTab === "activity" ? (
+        <ActivityTab
+          data={state.activityData}
+          progress={state.activityProgress}
+          error={state.activityError}
+          onUseDate={(day) => {
+            dispatch({ type: "SET_DATE_FROM_HEAT", date: day });
+            handleSelectTab("commit");
+          }}
+        />
       ) : (
         <>
           <ConfirmPill

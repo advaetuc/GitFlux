@@ -5,6 +5,7 @@ import {
   COMMAND_SET_TOKEN,
   COMMAND_CLEAR_TOKEN,
   COMMAND_CLEAR_DATA,
+  COMMAND_REPOS_ADD,
   REGISTERED_COMMANDS,
   VIEW_ID,
   OUTPUT_CHANNEL_NAME,
@@ -14,6 +15,8 @@ import { handleTerminalClosed } from "./terminal";
 import { logDiag } from "./diag";
 import { StateStore } from "./stateStore";
 import { createGitHubAuthService } from "./githubAuth";
+import { addPinnedRepo } from "./repoSet";
+import { getGitApi } from "./gitApi";
 
 export function activate(context: vscode.ExtensionContext): void {
   const outputChannel = vscode.window.createOutputChannel(OUTPUT_CHANNEL_NAME);
@@ -61,6 +64,27 @@ export function activate(context: vscode.ExtensionContext): void {
     [COMMAND_CLEAR_DATA]: async () => {
       await authService.clearToken();
       await stateStore.clearAll();
+      await provider.refreshIdentity();
+    },
+    [COMMAND_REPOS_ADD]: async () => {
+      const picked = await vscode.window.showOpenDialog({
+        canSelectFiles: false,
+        canSelectFolders: true,
+        canSelectMany: false,
+        openLabel: "Add Git Repository",
+      });
+      const uri = picked?.[0];
+      if (!uri) return;
+      const gitApi = await getGitApi();
+      const res = await addPinnedRepo(gitApi?.git.path ?? "git", uri.fsPath, stateStore);
+      if (!res.ok) {
+        void vscode.window.showErrorMessage(
+          res.error === "UNSAFE_OWNERSHIP"
+            ? "Repository has dubious ownership (Git safe.directory). GitFlux will not modify global Git config."
+            : "Selected folder is not a Git repository.",
+        );
+        return;
+      }
       await provider.refreshIdentity();
     },
   };

@@ -162,6 +162,14 @@ GitFlux includes an **Identity** tab and a **Committing as …** status pill on 
 - **9-Item Verification Checklist:** Checks email presence, account linkage (including `<id>+<login>@users.noreply.github.com`), noreply privacy, GitHub sign-in, GitHub remote detection, push access, fork status, archive status, and default branch alignment.
 - **Manual Confirmation & Strict Gate:** You can mark an identity as confirmed locally, or enable `gitflux.identity.requireVerified` to block **Run Now** commits until the identity is verified or confirmed.
 
+## Activity Map
+
+GitFlux's **Activity** tab aggregates your commit activity across workspace repositories, optional `gitflux.repos.scanRoots` folders (`gitflux.repos.scanMaxDepth` 1–6), and manually pinned repositories (`gitflux.repos.add`):
+
+- **53×7 UTC Grid:** Sunday-first heatmap showing **Counted** (on the primary remote's default branch), **Pending** (unpushed or on feature branches), and optional **GitHub** contribution calendar counts (`Local | GitHub | Differences`).
+- **Read-Only & Non-Mutating:** Scanning runs `git log --no-merges` with `GIT_OPTIONAL_LOCKS=0` and `-c core.fsmonitor=false`, never runs `git fetch`, and never modifies `safe.directory` or repository state.
+- **Day Detail & Reuse:** Click any day to inspect per-repo counts or click **Use this date** to jump back to the **Commit** tab with that UTC date pre-filled.
+
 ## Privacy and Network
 
 - **Zero Telemetry & Zero Background Prompts:** GitFlux never prompts for GitHub sign-in automatically and never sends analytics.

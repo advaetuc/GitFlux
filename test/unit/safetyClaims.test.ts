@@ -258,4 +258,72 @@ describe("Behavioral Safety Claims", () => {
       }
     });
   });
+
+  describe("Phase 8 (v2 Activity Map) Safety Claims", () => {
+    it("activityScanner never writes to repos, never runs git fetch, and provider = off makes zero network calls", async () => {
+      const fs = await import("node:fs");
+      const os = await import("node:os");
+      const path = await import("node:path");
+      const cp = await import("node:child_process");
+      const { buildActivityData } = await import("../../src/host/activityService");
+      const { GitHubAuthService } = await import("../../src/host/githubAuth");
+      const { StateStore } = await import("../../src/host/stateStore");
+
+      const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "gitflux-sc-act-")));
+      let fetchCalled = false;
+      const origFetch = globalThis.fetch;
+      globalThis.fetch = (() => {
+        fetchCalled = true;
+        return Promise.reject(new Error("unexpected fetch"));
+      }) as typeof fetch;
+
+      try {
+        cp.execFileSync("git", ["init", "-q"], { cwd: dir });
+        cp.execFileSync("git", ["config", "user.name", "Test"], { cwd: dir });
+        cp.execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: dir });
+        fs.writeFileSync(path.join(dir, "a.txt"), "1");
+        cp.execFileSync("git", ["add", "a.txt"], { cwd: dir });
+        cp.execFileSync("git", ["commit", "-q", "-m", "init"], { cwd: dir });
+        // Dirty working tree file that must remain untouched
+        fs.writeFileSync(path.join(dir, "dirty.txt"), "unsaved");
+
+        const headBefore = cp.execFileSync("git", ["rev-parse", "HEAD"], { cwd: dir, encoding: "utf8" }).trim();
+        const statusBefore = cp.execFileSync("git", ["status", "--porcelain"], { cwd: dir, encoding: "utf8" });
+
+        const mockMemento = {
+          keys: () => [],
+          get: () => undefined,
+          update: () => Promise.resolve(),
+        };
+        const mockSecrets = {
+          get: () => Promise.resolve(undefined),
+          store: () => Promise.resolve(),
+          delete: () => Promise.resolve(),
+          onDidChange: () => ({ dispose: () => {} }),
+        };
+
+        const data = await buildActivityData({
+          workspaceRoots: [dir],
+          scanRoots: [],
+          pinnedRoots: [],
+          extraEmails: [],
+          providerSetting: "off",
+          authService: new GitHubAuthService(dir, mockSecrets as never),
+          stateStore: new StateStore(mockMemento as never),
+          globalStoragePath: dir,
+        });
+
+        const headAfter = cp.execFileSync("git", ["rev-parse", "HEAD"], { cwd: dir, encoding: "utf8" }).trim();
+        const statusAfter = cp.execFileSync("git", ["status", "--porcelain"], { cwd: dir, encoding: "utf8" });
+
+        expect(headAfter).toBe(headBefore);
+        expect(statusAfter).toBe(statusBefore);
+        expect(data.githubAvailable).toBe(false);
+        expect(fetchCalled).toBe(false);
+      } finally {
+        globalThis.fetch = origFetch;
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  });
 });

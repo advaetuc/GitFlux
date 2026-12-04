@@ -101,16 +101,7 @@ export async function getRepoActivity(
     return { email, dayCounts: {} };
   }
 
-  const timestamps: number[] = [];
-  for (const line of logRes.value.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (trimmed === "") continue;
-    const sec = parseInt(trimmed, 10);
-    if (!Number.isNaN(sec)) {
-      timestamps.push(sec);
-    }
-  }
-
+  const timestamps = parseEpochLogLines(logRes.value);
   const dayCounts = bucketByUtcDay(timestamps);
 
   // Cache result
@@ -121,4 +112,17 @@ export async function getRepoActivity(
   });
 
   return { email, dayCounts };
+}
+
+export function parseEpochLogLines(stdout: string): number[] {
+  const timestamps: number[] = [];
+  for (const line of stdout.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (trimmed === "") continue;
+    const sec = parseInt(trimmed, 10);
+    if (!Number.isNaN(sec)) {
+      timestamps.push(sec);
+    }
+  }
+  return timestamps;
 }

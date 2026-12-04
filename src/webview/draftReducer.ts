@@ -1,5 +1,6 @@
 import type {
   ActionResult,
+  ActivityData,
   CommitDraft,
   HostEnv,
   IdentityStatusReport,
@@ -51,11 +52,17 @@ export interface DraftState {
     | undefined;
   readonly activeTab: Tab;
   readonly identityReport: IdentityStatusReport | undefined;
+  readonly activityData: ActivityData | undefined;
+  readonly activityProgress: { readonly completed: number; readonly total: number; readonly repoName: string } | undefined;
+  readonly activityError: string | undefined;
 }
 
 export type DraftAction =
   | { readonly type: "SET_TAB"; readonly tab: Tab }
   | { readonly type: "IDENTITY_REPORT"; readonly repoId: string; readonly report: IdentityStatusReport }
+  | { readonly type: "ACTIVITY_PROGRESS"; readonly completed: number; readonly total: number; readonly repoName: string }
+  | { readonly type: "ACTIVITY_DATA"; readonly data: ActivityData }
+  | { readonly type: "ACTIVITY_ERROR"; readonly message: string }
   | { readonly type: "INIT"; readonly env: HostEnv; readonly repos: readonly RepoSummary[]; readonly activeRepoId?: string; readonly snapshot?: RepoSnapshot }
   | { readonly type: "SNAPSHOT"; readonly snapshot: RepoSnapshot }
   | { readonly type: "PRESELECT"; readonly repoId: string; readonly paths: readonly string[]; readonly droppedCount: number }
@@ -235,6 +242,9 @@ export const initialState: DraftState = {
   activity: undefined,
   activeTab: "commit",
   identityReport: undefined,
+  activityData: undefined,
+  activityProgress: undefined,
+  activityError: undefined,
 };
 
 export function draftReducer(state: DraftState, action: DraftAction): DraftState {
@@ -637,7 +647,54 @@ export function draftReducer(state: DraftState, action: DraftAction): DraftState
       return { ...state, identityReport: action.report };
     }
 
+    case "ACTIVITY_PROGRESS": {
+      return {
+        ...state,
+        activityProgress: {
+          completed: action.completed,
+          total: action.total,
+          repoName: action.repoName,
+        },
+      };
+    }
+
+    case "ACTIVITY_DATA": {
+      return {
+        ...state,
+        activityData: action.data,
+        activityProgress: undefined,
+        activityError: undefined,
+      };
+    }
+
+    case "ACTIVITY_ERROR": {
+      return {
+        ...state,
+        activityProgress: undefined,
+        activityError: action.message,
+      };
+    }
+
     default:
       return state;
+  }
+}
+
+export function moveGridIndex(index: number, key: string, maxIndex: number): number {
+  switch (key) {
+    case "ArrowRight":
+      return index + 7 <= maxIndex ? index + 7 : index;
+    case "ArrowLeft":
+      return index - 7 >= 0 ? index - 7 : index;
+    case "ArrowDown":
+      return index + 1 <= maxIndex ? index + 1 : index;
+    case "ArrowUp":
+      return index - 1 >= 0 ? index - 1 : index;
+    case "Home":
+      return 0;
+    case "End":
+      return maxIndex;
+    default:
+      return index;
   }
 }

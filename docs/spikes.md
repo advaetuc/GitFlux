@@ -192,3 +192,15 @@ This document records the empirical results of all spikes defined in Blueprint Â
   }
   ```
 - **Outcome:** **OBSERVED (runtime on macOS git)**. `git var GIT_AUTHOR_IDENT` resolves `includeIf` and local `.git/config` overrides accurately; stripping `GIT_AUTHOR_EMAIL` / `GIT_AUTHOR_NAME` in the sanitized runner environment prevents parent environment variables from masking the repo's configured identity.
+
+---
+
+## S14: Multi-Repo Discovery & Parallel Local Scan Benchmark (200 Repos)
+
+- **Goal:** Benchmark BFS repo discovery and parallel local `git log` scanning (concurrency pool of 4, `GIT_OPTIONAL_LOCKS=0`, `-c core.fsmonitor=false`) on 200 programmatically generated repositories (target `< 20 s`).
+- **Environment:** macOS, Node.js + `git` CLI on temp directory fixture (cleaned up immediately after run).
+- **Output:**
+  ```json
+  {"reposFound":200,"commitsFound":200,"discoveryMs":5,"scanMs":378,"totalMs":383}
+  ```
+- **Outcome:** **OBSERVED (runtime on macOS)**. Discovery found all 200 repos in `5 ms`, and the pool-of-4 `git log --no-merges` scan completed all 200 repos in `378 ms` (`383 ms` total, well under the `20 s` budget).

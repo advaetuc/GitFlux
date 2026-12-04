@@ -217,9 +217,16 @@ export interface Streaks {
   readonly activeDays: number;
 }
 
-export type SkipReason = "UNBORN" | "NO_EMAIL" | "NO_COMMITS" | "TIMEOUT" | "CANCELLED" | "ERROR";
+export type SkipReason =
+  | "UNBORN"
+  | "NO_EMAIL"
+  | "NO_COMMITS"
+  | "TIMEOUT"
+  | "CANCELLED"
+  | "UNSAFE_OWNERSHIP"
+  | "ERROR";
 
-export type RepoOrigin = "workspace" | "scan" | "pinned";
+export type RepoOrigin = "workspace" | "scanned" | "pinned";
 
 export interface RepoHint {
   readonly repoKey: string;
@@ -322,6 +329,41 @@ export interface IdentityStatusReport extends IdentityReport {
   readonly confirmed: boolean;
   readonly providerError?: string;
   readonly hasStoredToken: boolean;
+}
+
+// ---- v2: Multi-Repo Activity Map ------------------------------------------
+
+export interface ActivityRepo {
+  readonly repoKey: string;
+  readonly name: string;
+  readonly rootPath: string;
+  readonly origin: RepoOrigin;
+  readonly counted: number;
+  readonly pending: number;
+  readonly remote?: GitHubRemote;
+  readonly hints: readonly string[];
+  readonly skipReason?: SkipReason;
+}
+
+export interface ActivityDayEntry {
+  readonly day: UtcDay;
+  readonly counted: number;
+  readonly pending: number;
+  readonly github: number;
+  readonly dayClass: DayClass;
+  readonly byRepo: Readonly<Record<string, { readonly counted: number; readonly pending: number }>>;
+}
+
+export interface ActivityData {
+  readonly windowStart: UtcDay;
+  readonly today: UtcDay;
+  readonly authorEmails: readonly string[];
+  readonly repos: readonly ActivityRepo[];
+  readonly days: readonly ActivityDayEntry[];
+  readonly streaks: Streaks;
+  readonly githubAvailable: boolean;
+  readonly githubLogin?: string;
+  readonly githubError?: string;
 }
 
 // ---- v2: Bulk Planner (Backlog Spread) ------------------------------------

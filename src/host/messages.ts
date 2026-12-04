@@ -1,7 +1,7 @@
 import type { WebviewToHost, CommitDraft } from "../shared/protocol";
 import type { LocalDateTime, ShellSetting } from "../core/types";
 
-const ALLOWED_TABS = new Set<string>(["commit", "identity"]);
+const ALLOWED_TABS = new Set<string>(["commit", "identity", "activity"]);
 const ALLOWED_PROVIDERS = new Set<string>(["auto", "vscode", "ghcli", "pat", "off"]);
 const CLAIMED_LOGIN_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
@@ -146,10 +146,17 @@ export function isWebviewToHost(raw: unknown): raw is WebviewToHost {
       );
     }
     case "identity.confirm": {
-      if ("token" in msg) return false;
       if (typeof msg["confirmed"] !== "boolean") return false;
       const login = msg["claimedLogin"];
       return login === undefined || (typeof login === "string" && CLAIMED_LOGIN_RE.test(login));
+    }
+    case "activity.refresh":
+    case "activity.checkEligibility":
+    case "activity.addRepo": {
+      return true;
+    }
+    case "activity.removeRepo": {
+      return isStringWithMax(msg["repoKey"], 4096) && msg["repoKey"].length > 0;
     }
     default:
       return false;

@@ -208,6 +208,10 @@ Network access at runtime is permitted **only** in `src/host/githubClient.ts`, h
 
 `src/host/runner.ts` exposes `resolveExecutable(name)` (scanning only absolute `PATH` entries, ignoring empty and relative entries) and `runExecutable(name, argv, opts)` with `shell: false` and an explicit allowlist `["git", "gh"]`.
 
+### AM-22 Repo Set Discovery & Pinning (`src/host/repoSet.ts`)
+
+`src/host/repoSet.ts` is the only module permitted to perform `fs/promises` directory walking (`readdir`, `lstat`). It combines workspace repositories, bounded BFS over `gitflux.repos.scanRoots` (`scanMaxDepth` 1–6, max 5,000 dirs, never following symlinks, skipping build/dependency directories), and pinned repositories (`gitflux.repos.pinned`), deduplicating by normalized `rev-parse --git-common-dir` and recording `UNSAFE_OWNERSHIP` without ever modifying `safe.directory`.
+
 ### AM-23 Pure Core v2 Foundations
 
 All v2 domain logic (`utcDay`, `seededRng`, `planHash`, `remoteUrl`, `instant`, `activityIndex`, `identity`, `bulkPlan`) lives in `src/core/**`, reads no clock, and remains 100% pure (Rule 11).

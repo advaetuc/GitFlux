@@ -1,5 +1,6 @@
 // src/shared/protocol.ts — §7.2 + AM-02 + AM-05
 import type {
+  ActivityData,
   DetectedShell,
   ErrorCode,
   IdentityStatusReport,
@@ -8,6 +9,9 @@ import type {
 } from "../core/types";
 // AM-02: re-export shared snapshot types from core
 export type {
+  ActivityData,
+  ActivityDayEntry,
+  ActivityRepo,
   ChangedFile,
   FileChangeKind,
   HeadState,
@@ -18,7 +22,7 @@ export type {
 
 export const PROTOCOL_VERSION = 2;
 
-export type Tab = "commit" | "identity";
+export type Tab = "commit" | "identity" | "activity";
 
 /** Opaque to the webview. Host maps it to a repository root. */
 export type RepoId = string;
@@ -127,7 +131,11 @@ export type WebviewToHost =
   | { readonly type: "identity.setToken" }
   | { readonly type: "identity.clearToken" }
   | { readonly type: "identity.publicProbe" }
-  | { readonly type: "identity.confirm"; readonly confirmed: boolean; readonly claimedLogin?: string };
+  | { readonly type: "identity.confirm"; readonly confirmed: boolean; readonly claimedLogin?: string }
+  | { readonly type: "activity.refresh" }
+  | { readonly type: "activity.checkEligibility" }
+  | { readonly type: "activity.addRepo" }
+  | { readonly type: "activity.removeRepo"; readonly repoKey: string };
 
 export type HostToWebview =
   | {
@@ -163,7 +171,15 @@ export type HostToWebview =
       readonly type: "identity.report";
       readonly repoId: RepoId;
       readonly report: IdentityStatusReport;
-    };
+    }
+  | {
+      readonly type: "activity.progress";
+      readonly completed: number;
+      readonly total: number;
+      readonly repoName: string;
+    }
+  | { readonly type: "activity.data"; readonly data: ActivityData }
+  | { readonly type: "activity.error"; readonly message: string };
 
 export function assertNever(x: never): never {
   throw new Error(`Unhandled variant: ${JSON.stringify(x)}`);

@@ -75,6 +75,11 @@
         "command": "gitflux.clearData",
         "title": "GitFlux: Clear Stored Data",
         "category": "GitFlux"
+      },
+      {
+        "command": "gitflux.repos.add",
+        "title": "GitFlux: Add Repository to Activity Map…",
+        "category": "GitFlux"
       }
     ],
     "views": {
@@ -181,6 +186,21 @@
           "default": false,
           "scope": "application",
           "markdownDescription": "Block direct Run Now commits unless the active commit identity is verified or manually confirmed."
+        },
+        "gitflux.repos.scanRoots": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "scope": "machine",
+          "markdownDescription": "Local directories to scan for Git repositories in the Activity Map."
+        },
+        "gitflux.repos.scanMaxDepth": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6,
+          "default": 3,
+          "scope": "machine",
+          "markdownDescription": "Maximum directory depth for scanning `gitflux.repos.scanRoots` (1–6)."
         }
       }
     }
