@@ -182,7 +182,8 @@ export type ErrorCode =
   | "UNSAFE_CHARACTER" | "COMMAND_TOO_LONG" | "UNSUPPORTED_SHELL"
   | "NOTHING_TO_COMMIT" | "IDENTITY_MISSING" | "INDEX_LOCKED"
   | "HOOK_REJECTED" | "SIGNING_FAILED" | "GIT_FAILED"
-  | "PUSH_REJECTED" | "AUTH_FAILED" | "NETWORK" | "CANCELLED" | "TIMEOUT" | "INTERNAL";
+  | "PUSH_REJECTED" | "AUTH_FAILED" | "NETWORK" | "CANCELLED" | "TIMEOUT" | "INTERNAL"
+  | "IDENTITY_NOT_VERIFIED" | "GITHUB_UNAVAILABLE";
 
 // ---- v2: GitHub Remote ----------------------------------------------------
 
@@ -311,6 +312,16 @@ export interface IdentityReport {
   readonly verdict: IdentityVerdict;
   readonly checks: readonly IdentityCheck[];
   readonly suggestedFix?: string;
+}
+
+export interface IdentityStatusReport extends IdentityReport {
+  readonly commitIdentity: CommitIdentity;
+  readonly account?: GhAccount;
+  readonly remote?: GitHubRemote;
+  readonly currentBranch?: string;
+  readonly confirmed: boolean;
+  readonly providerError?: string;
+  readonly hasStoredToken: boolean;
 }
 
 // ---- v2: Bulk Planner (Backlog Spread) ------------------------------------

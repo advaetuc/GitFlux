@@ -2,9 +2,11 @@ import type {
   ActionResult,
   CommitDraft,
   HostEnv,
+  IdentityStatusReport,
   RepoSnapshot,
   RepoSummary,
   RunStepId,
+  Tab,
 } from "../shared/protocol";
 import type {
   CommitPlan,
@@ -47,9 +49,13 @@ export interface DraftState {
         readonly dayCounts?: Readonly<Record<string, number>>;
       }
     | undefined;
+  readonly activeTab: Tab;
+  readonly identityReport: IdentityStatusReport | undefined;
 }
 
 export type DraftAction =
+  | { readonly type: "SET_TAB"; readonly tab: Tab }
+  | { readonly type: "IDENTITY_REPORT"; readonly repoId: string; readonly report: IdentityStatusReport }
   | { readonly type: "INIT"; readonly env: HostEnv; readonly repos: readonly RepoSummary[]; readonly activeRepoId?: string; readonly snapshot?: RepoSnapshot }
   | { readonly type: "SNAPSHOT"; readonly snapshot: RepoSnapshot }
   | { readonly type: "PRESELECT"; readonly repoId: string; readonly paths: readonly string[]; readonly droppedCount: number }
@@ -227,6 +233,8 @@ export const initialState: DraftState = {
   warnings: [],
   preview: "Initializing...",
   activity: undefined,
+  activeTab: "commit",
+  identityReport: undefined,
 };
 
 export function draftReducer(state: DraftState, action: DraftAction): DraftState {
@@ -618,6 +626,15 @@ export function draftReducer(state: DraftState, action: DraftAction): DraftState
 
     case "DISMISS_STALE_NOTICE": {
       return { ...state, stalePathsNotice: undefined };
+    }
+
+    case "SET_TAB": {
+      return { ...state, activeTab: action.tab };
+    }
+
+    case "IDENTITY_REPORT": {
+      if (action.repoId !== state.activeRepoId) return state;
+      return { ...state, identityReport: action.report };
     }
 
     default:

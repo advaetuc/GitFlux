@@ -219,7 +219,7 @@ describe("CommitPanelProvider webview handshake & debounce", () => {
     expect(mockView.messages.some((m) => m.type === "preselect")).toBe(false);
 
     // Now webview sends "ready"
-    await mockView.sendMessage({ type: "ready", protocolVersion: 1 });
+    await mockView.sendMessage({ type: "ready", protocolVersion: 2 });
 
     // Should have sent init, then snapshot, then preselect
     const msgTypes = mockView.messages.map((m) => m.type);
@@ -253,7 +253,7 @@ describe("CommitPanelProvider webview handshake & debounce", () => {
     );
 
     // Send "ready" first
-    await mockView.sendMessage({ type: "ready", protocolVersion: 1 });
+    await mockView.sendMessage({ type: "ready", protocolVersion: 2 });
     mockView.messages.length = 0; // Clear messages
 
     // Now call handleSelection
@@ -292,7 +292,7 @@ describe("CommitPanelProvider webview handshake & debounce", () => {
     );
 
     // Send "ready"
-    await mockView.sendMessage({ type: "ready", protocolVersion: 1 });
+    await mockView.sendMessage({ type: "ready", protocolVersion: 2 });
     mockView.messages.length = 0;
 
     // Fire 3 change events within 100ms
@@ -330,7 +330,7 @@ describe("CommitPanelProvider webview handshake & debounce", () => {
     );
 
     // Send "ready"
-    await mockView.sendMessage({ type: "ready", protocolVersion: 1 });
+    await mockView.sendMessage({ type: "ready", protocolVersion: 2 });
 
     // Wait for fire-and-forget pushActivity
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -361,7 +361,7 @@ describe("CommitPanelProvider webview handshake & debounce", () => {
       {} as unknown as vscode.CancellationToken,
     );
 
-    await mockView.sendMessage({ type: "ready", protocolVersion: 1 });
+    await mockView.sendMessage({ type: "ready", protocolVersion: 2 });
     await new Promise((resolve) => setTimeout(resolve, 50));
     mockView.messages.length = 0; // Clear messages
 

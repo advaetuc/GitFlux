@@ -2,6 +2,9 @@ import * as vscode from "vscode";
 import {
   COMMAND_OPEN,
   COMMAND_OPEN_FOR_SELECTION,
+  COMMAND_SET_TOKEN,
+  COMMAND_CLEAR_TOKEN,
+  COMMAND_CLEAR_DATA,
   REGISTERED_COMMANDS,
   VIEW_ID,
   OUTPUT_CHANNEL_NAME,
@@ -9,12 +12,22 @@ import {
 import { CommitPanelProvider } from "./panelProvider";
 import { handleTerminalClosed } from "./terminal";
 import { logDiag } from "./diag";
+import { StateStore } from "./stateStore";
+import { createGitHubAuthService } from "./githubAuth";
 
 export function activate(context: vscode.ExtensionContext): void {
   const outputChannel = vscode.window.createOutputChannel(OUTPUT_CHANNEL_NAME);
   context.subscriptions.push(outputChannel);
 
-  const provider = new CommitPanelProvider(context.extensionUri, outputChannel);
+  const globalStoragePath = context.globalStorageUri.fsPath;
+  const stateStore = new StateStore(context.globalState);
+  const authService = createGitHubAuthService(context);
+
+  const provider = new CommitPanelProvider(context.extensionUri, outputChannel, {
+    stateStore,
+    authService,
+    globalStoragePath,
+  });
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider(VIEW_ID, provider),
   );
@@ -34,6 +47,21 @@ export function activate(context: vscode.ExtensionContext): void {
         logDiag("openForSelection raw arguments", args);
       }
       await provider.handleSelection(args);
+    },
+    [COMMAND_SET_TOKEN]: async () => {
+      const res = await authService.promptAndStoreToken();
+      if (res.ok) {
+        await provider.refreshIdentity();
+      }
+    },
+    [COMMAND_CLEAR_TOKEN]: async () => {
+      await authService.clearToken();
+      await provider.refreshIdentity();
+    },
+    [COMMAND_CLEAR_DATA]: async () => {
+      await authService.clearToken();
+      await stateStore.clearAll();
+      await provider.refreshIdentity();
     },
   };
 

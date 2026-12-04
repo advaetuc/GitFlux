@@ -1,5 +1,7 @@
 import { execFile } from "node:child_process";
 import type { ExecFileOptionsWithStringEncoding } from "node:child_process";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import type { AmendPlan, CommitPlan, Result } from "../core/types";
 import { buildAmendExecPlan, buildExecPlan } from "../core/execPlan";
 import type { ActionResult, ErrorCode, RunStepId } from "../shared/protocol";
@@ -179,8 +181,13 @@ export async function readGit(
   gitPath: string,
   repoRoot: string,
   argv: readonly string[],
+  options?: { timeoutMs?: number; env?: Record<string, string> },
 ): Promise<Result<string, "NONZERO" | "TIMEOUT">> {
-  const res = await runGit(gitPath, argv, { cwd: repoRoot, timeoutMs: 10_000 });
+  const res = await runGit(gitPath, argv, {
+    cwd: repoRoot,
+    timeoutMs: options?.timeoutMs ?? 10_000,
+    env: options?.env,
+  });
   if (res.ok) {
     return { ok: true, value: res.stdout };
   }
@@ -188,6 +195,128 @@ export async function readGit(
     return { ok: false, error: "TIMEOUT" };
   }
   return { ok: false, error: "NONZERO" };
+}
+
+const ALLOWED_EXECUTABLES = new Set<string>(["git", "gh"]);
+
+function isExecutableFile(filePath: string, platform: NodeJS.Platform): boolean {
+  try {
+    const st = fs.statSync(filePath);
+    if (!st.isFile()) return false;
+    if (platform !== "win32") {
+      fs.accessSync(filePath, fs.constants.X_OK);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Resolves an allowlisted executable (`"git" | "gh"`) by scanning ONLY absolute `PATH`
+ * entries (ignoring empty and relative entries like `.`).
+ */
+export function resolveExecutable(
+  name: "git" | "gh",
+  envOverride?: NodeJS.ProcessEnv,
+): string | undefined {
+  if (!ALLOWED_EXECUTABLES.has(name)) {
+    return undefined;
+  }
+  const env = envOverride ?? process.env;
+  const pathVal = env["PATH"] ?? env["Path"] ?? "";
+  if (!pathVal) {
+    return undefined;
+  }
+
+  const platform = process.platform;
+  const entries = pathVal.split(path.delimiter);
+  const exts =
+    platform === "win32"
+      ? (env["PATHEXT"] ?? ".EXE;.CMD;.BAT;.COM").split(";").filter(Boolean)
+      : [""];
+
+  for (const rawEntry of entries) {
+    const entry = rawEntry.trim();
+    if (!entry || !path.isAbsolute(entry)) {
+      continue;
+    }
+    for (const ext of exts) {
+      const candidate = path.join(entry, ext ? `${name}${ext}` : name);
+      if (isExecutableFile(candidate, platform)) {
+        return candidate;
+      }
+    }
+  }
+
+  return undefined;
+}
+
+/**
+ * Runs an allowlisted executable (`"git" | "gh"`) directly with `shell: false`.
+ */
+export function runExecutable(
+  name: "git" | "gh",
+  argv: readonly string[],
+  options: RunGitOptions,
+): Promise<RunGitResult> {
+  if (!ALLOWED_EXECUTABLES.has(name)) {
+    return Promise.resolve({
+      ok: false,
+      code: 1,
+      stdout: "",
+      stderr: `Executable "${String(name)}" is not in the allowlist.`,
+    });
+  }
+
+  const resolved = resolveExecutable(name, options.env ? { ...process.env, ...options.env } : undefined);
+  if (!resolved) {
+    return Promise.resolve({
+      ok: false,
+      code: 1,
+      stdout: "",
+      stderr: `Executable "${name}" was not found on PATH.`,
+    });
+  }
+
+  return new Promise((resolve) => {
+    const execOptions: ExecFileOptionsWithStringEncoding & { shell: false } = {
+      cwd: options.cwd,
+      env: buildGitEnv(options.env),
+      timeout: options.timeoutMs ?? 30_000,
+      maxBuffer: 10 * 1024 * 1024,
+      windowsHide: true,
+      encoding: "utf8",
+      shell: false,
+    };
+
+    if (options.signal) {
+      execOptions.signal = options.signal;
+    }
+
+    const child = execFile(resolved, [...argv], execOptions, (err, stdout, stderr) => {
+      const outStr = typeof stdout === "string" ? stdout : "";
+      const errStr = typeof stderr === "string" ? stderr : "";
+      const exitCode = err ? (typeof err.code === "number" ? err.code : 1) : 0;
+      const isTimeout = Boolean(err && (err.killed || err.signal === "SIGTERM"));
+
+      resolve({
+        ok: !err,
+        code: exitCode,
+        stdout: outStr,
+        stderr: errStr,
+        killed: isTimeout,
+      });
+    });
+
+    if (options.stdin && child.stdin) {
+      child.stdin.on("error", () => {
+        // Ignore EPIPE if child closes stdin early
+      });
+      child.stdin.write(options.stdin, "utf8");
+      child.stdin.end();
+    }
+  });
 }
 
 /**

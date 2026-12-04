@@ -1,9 +1,24 @@
 // src/shared/protocol.ts — §7.2 + AM-02 + AM-05
-import type { DetectedShell, ErrorCode, LocalDateTime, ShellSetting } from "../core/types";
+import type {
+  DetectedShell,
+  ErrorCode,
+  IdentityStatusReport,
+  LocalDateTime,
+  ShellSetting,
+} from "../core/types";
 // AM-02: re-export shared snapshot types from core
-export type { ChangedFile, FileChangeKind, HeadState, Blocker, ErrorCode } from "../core/types";
+export type {
+  ChangedFile,
+  FileChangeKind,
+  HeadState,
+  Blocker,
+  ErrorCode,
+  IdentityStatusReport,
+} from "../core/types";
 
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
+
+export type Tab = "commit" | "identity";
 
 /** Opaque to the webview. Host maps it to a repository root. */
 export type RepoId = string;
@@ -104,7 +119,15 @@ export type WebviewToHost =
   | { readonly type: "sendToTerminal"; readonly requestId: string; readonly draft: CommitDraft }
   | { readonly type: "run"; readonly requestId: string; readonly draft: CommitDraft }
   | { readonly type: "amendHead"; readonly requestId: string; readonly draft: CommitDraft }
-  | { readonly type: "cancel"; readonly requestId: string };
+  | { readonly type: "cancel"; readonly requestId: string }
+  | { readonly type: "tab"; readonly tab: Tab }
+  | { readonly type: "identity.refresh" }
+  | { readonly type: "identity.signIn"; readonly forceNew?: boolean }
+  | { readonly type: "identity.useProvider"; readonly provider: "auto" | "vscode" | "ghcli" | "pat" | "off" }
+  | { readonly type: "identity.setToken" }
+  | { readonly type: "identity.clearToken" }
+  | { readonly type: "identity.publicProbe" }
+  | { readonly type: "identity.confirm"; readonly confirmed: boolean; readonly claimedLogin?: string };
 
 export type HostToWebview =
   | {
@@ -135,6 +158,11 @@ export type HostToWebview =
       readonly repoId: RepoId;
       readonly email?: string;
       readonly dayCounts?: Readonly<Record<string, number>>;
+    }
+  | {
+      readonly type: "identity.report";
+      readonly repoId: RepoId;
+      readonly report: IdentityStatusReport;
     };
 
 export function assertNever(x: never): never {

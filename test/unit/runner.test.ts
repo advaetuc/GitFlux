@@ -14,6 +14,9 @@ import {
   executePlan,
   executeAmendPlan,
   isHeadPublished,
+  readGit,
+  resolveExecutable,
+  runExecutable,
 } from "../../src/host/runner";
 import { GitErrorCodes } from "../../src/host/gitStatus";
 import type { AmendPlan, CommitPlan, GitPath } from "../../src/core/types";
@@ -595,6 +598,68 @@ describe("real-git CLI fixture tests (Task 5)", () => {
         expect(step.argv).not.toContain("--force");
         expect(step.argv).not.toContain("-f");
         expect(step.argv).not.toContain("--force-with-lease");
+      }
+    });
+  });
+
+  describe("Phase 7 (AM-21 & Risk 3): resolveExecutable, runExecutable, and readGit options", () => {
+    it("ignores empty and relative PATH entries in resolveExecutable", () => {
+      const dir = mkdtempSync(join(tmpdir(), "gitflux-path-"));
+      try {
+        const fakeGh = join(dir, "gh");
+        writeFileSync(fakeGh, "#!/bin/sh\necho fake-gh\n", "utf8");
+        chmodSync(fakeGh, 0o755);
+
+        const resolved = resolveExecutable("gh", {
+          PATH: `.:./bin::${dir}`,
+        });
+        expect(resolved).toBe(fakeGh);
+
+        const missingWhenOnlyRelative = resolveExecutable("gh", {
+          PATH: ".:./relative:",
+        });
+        expect(missingWhenOnlyRelative).toBeUndefined();
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("rejects non-allowlisted executable names in resolveExecutable and runExecutable", async () => {
+      expect(resolveExecutable("bash" as "git")).toBeUndefined();
+      const res = await runExecutable("bash" as "git", ["-c", "echo hi"], { cwd: tmpdir() });
+      expect(res.ok).toBe(false);
+      expect(res.stderr).toContain("allowlist");
+    });
+
+    it("executes a fake gh script on PATH via runExecutable with shell: false", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "gitflux-gh-"));
+      try {
+        const fakeGh = join(dir, "gh");
+        writeFileSync(fakeGh, '#!/bin/sh\necho "args:$*"\n', "utf8");
+        chmodSync(fakeGh, 0o755);
+
+        const res = await runExecutable("gh", ["auth", "status", "--hostname", "github.com"], {
+          cwd: dir,
+          env: { PATH: `${dir}:${process.env["PATH"] ?? ""}` },
+        });
+        expect(res.ok).toBe(true);
+        expect(res.stdout.trim()).toBe("args:auth status --hostname github.com");
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("passes custom options (timeoutMs and env) to readGit", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "gitflux-readgit-"));
+      try {
+        execFileSync("git", ["init"], { cwd: dir });
+        const res = await readGit("git", dir, ["rev-parse", "--is-inside-work-tree"], {
+          timeoutMs: 5000,
+          env: { GIT_OPTIONAL_LOCKS: "0" },
+        });
+        expect(res).toEqual({ ok: true, value: "true\n" });
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
       }
     });
   });

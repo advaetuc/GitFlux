@@ -195,3 +195,23 @@ Add spike **S7**: record the exact runtime argument shapes passed to a command c
 - Integration tests run on the **minimum supported VS Code (`1.90.0`)** and `stable` (`.vscode-test.mjs` defines both); fixtures are created programmatically with the git CLI at test time, never committed.
 
 ---
+
+### AM-19 Network Isolation & GitHub Origin Pinning
+
+Network access at runtime is permitted **only** in `src/host/githubClient.ts`, hard-coded to `https://api.github.com` (test-only constructor override), with `AbortSignal.timeout(10_000)`, a 2 MB response cap, `redirect: "manual"` (same-origin redirect followed at most once), and hand-written type guards for all responses. `GhCliGitHubClient` must always pass `--hostname github.com` to `gh api` so `GH_HOST` cannot redirect traffic.
+
+### AM-20 Auth & SecretStorage Isolation
+
+`vscode.authentication` and `ExtensionContext.secrets` may be accessed **only** in `src/host/githubAuth.ts`. Silent resolution never prompts; interactive sign-in and PAT entry occur only on explicit user action. Tokens are never sent to the webview, accepted in `WebviewToHost` messages, or written to logs/errors (`redactSecrets`).
+
+### AM-21 Allowlisted Executable Gateway (`resolveExecutable` & `runExecutable`)
+
+`src/host/runner.ts` exposes `resolveExecutable(name)` (scanning only absolute `PATH` entries, ignoring empty and relative entries) and `runExecutable(name, argv, opts)` with `shell: false` and an explicit allowlist `["git", "gh"]`.
+
+### AM-23 Pure Core v2 Foundations
+
+All v2 domain logic (`utcDay`, `seededRng`, `planHash`, `remoteUrl`, `instant`, `activityIndex`, `identity`, `bulkPlan`) lives in `src/core/**`, reads no clock, and remains 100% pure (Rule 11).
+
+### AM-25 Webview Bundle Budget & Protocol v2
+
+`PROTOCOL_VERSION` is bumped to `2` for Identity Check (`v0.4.0`). The Preact webview bundle gzip budget is `≤ 24 KB` (`24,576` bytes), `dist/extension.js` is `≤ 100 KB`, and the 12-file VSIX allowlist with zero runtime dependencies is preserved.

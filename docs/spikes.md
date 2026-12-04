@@ -151,3 +151,44 @@ This document records the empirical results of all spikes defined in Blueprint Â
   - Normalizes macOS symlinks (`/private/tmp` vs `/tmp`) so clicking SCM changes matches repository root
   - Pushes updated snapshot post-commit so committed files clear immediately from webview
 - **Outcome:** **OBSERVED (runtime in VS Code Extension Development Host on macOS)**. Verified context menu invocation from SCM Changes list passes `SourceControlResourceState` arguments to `gitflux.openForSelection`; preselection correctly preselects the clicked file, handles renamed files via `renameUri`/`originalUri`, and refreshes snapshot post-commit to clear committed files from the UI.
+
+---
+
+## S9: `vscode.authentication.getSession` Silent Behavior
+
+- **Goal:** Verify silent GitHub session acquisition (`vscode.authentication.getSession("github", ["read:user", "user:email"], { silent: true })`) never triggers an interactive modal/sign-in prompt when no session is cached.
+- **Source of Truth:** VS Code Extension API (`@types/vscode` 1.90.0 `authentication.getSession` + VS Code built-in GitHub Authentication extension).
+- **Outcome:** **DERIVED (from VS Code API specification; live Extension Host sign-in PENDING OWNER)**. `{ silent: true }` returns `undefined` when no matching session exists without prompting; `{ createIfNone: true }` or `{ forceNewSession: true }` is only invoked on explicit user action (`identity.signIn`).
+
+---
+
+## S10: Fine-Grained PAT Contribution Calendar Behavior
+
+- **Goal:** Verify whether GitHub fine-grained PATs return public-only or private+public counts on GraphQL `contributionsCollection.contributionCalendar`.
+- **Outcome:** **PENDING OWNER** (requires testing against `https://api.github.com/graphql` with a real fine-grained PAT in Extension Development Host).
+
+---
+
+## S11: Public GitHub REST API Response Shapes
+
+- **Goal:** Verify unauthenticated REST response shapes for `GET /users/<login>` and `GET /search/commits?q=author-email:<email>` on `https://api.github.com`.
+- **Outcome:** **DERIVED (from GitHub REST API v2022-11-28 schema & validated via local `http.createServer` fixture tests in `test/unit/githubClient.test.ts`)**. `/users/<login>` returns `{ login, id, name? }`; `/search/commits` returns `{ total_count, items: [...] }`; all network payloads are validated with hand-written type guards (zero `as` casts).
+
+---
+
+## S13: Effective Git Author Identity (`git var GIT_AUTHOR_IDENT` & `includeIf`)
+
+- **Goal:** Verify `git var GIT_AUTHOR_IDENT` and `git config --show-origin --get user.email` across `includeIf`, local `.git/config` override, and sanitized environment (stripping inherited `GIT_AUTHOR_EMAIL`).
+- **Environment:** macOS, `git` CLI via `node:child_process` (`execFileSync`).
+- **Output Excerpt:**
+  ```json
+  {
+    "varInc": "Included User <included@example.com> 1796391034 +0530",
+    "originInc": "file:/private/var/folders/.../included.gitconfig\tincluded@example.com",
+    "varLocal": "Included User <local@example.com> 1796391034 +0530",
+    "originLocal": "file:.git/config\tlocal@example.com",
+    "varWithParent": "Included User <leaked@parent.env> 1796391034 +0530",
+    "varSanitized": "Included User <local@example.com> 1796391034 +0530"
+  }
+  ```
+- **Outcome:** **OBSERVED (runtime on macOS git)**. `git var GIT_AUTHOR_IDENT` resolves `includeIf` and local `.git/config` overrides accurately; stripping `GIT_AUTHOR_EMAIL` / `GIT_AUTHOR_NAME` in the sanitized runner environment prevents parent environment variables from masking the repo's configured identity.

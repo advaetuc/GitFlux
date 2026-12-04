@@ -154,6 +154,24 @@ GitFlux features dedicated quoting engines for 7 shell dialects, thoroughly vali
 
 ---
 
+## Identity Check
+
+GitFlux includes an **Identity** tab and a **Committing as …** status pill on the **Commit** tab so you can verify that your local Git author email (`git var GIT_AUTHOR_IDENT` and `git config --show-origin`) matches your GitHub account before committing:
+
+- **Silent Provider Discovery (`gitflux.github.provider` = `auto`):** Checks VS Code's built-in GitHub authentication (silent, never prompts automatically), then `gh auth status --hostname github.com`, then an optional PAT stored in VS Code `SecretStorage`.
+- **9-Item Verification Checklist:** Checks email presence, account linkage (including `<id>+<login>@users.noreply.github.com`), noreply privacy, GitHub sign-in, GitHub remote detection, push access, fork status, archive status, and default branch alignment.
+- **Manual Confirmation & Strict Gate:** You can mark an identity as confirmed locally, or enable `gitflux.identity.requireVerified` to block **Run Now** commits until the identity is verified or confirmed.
+
+## Privacy and Network
+
+- **Zero Telemetry & Zero Background Prompts:** GitFlux never prompts for GitHub sign-in automatically and never sends analytics.
+- **Pinned Endpoint:** Authenticated and public checks talk only to `https://api.github.com` (with `gh api --hostname github.com` for GitHub CLI).
+- **Offline Mode (`gitflux.github.provider` = `off`):** Disables all GitHub network requests while keeping local Git identity inspection active.
+- **Explicit Public Attribution Probe:** **Check public attribution** runs only when you click it and displays a notice before sending your commit email to `api.github.com`.
+- **Token Redaction:** Personal Access Tokens are stored exclusively in VS Code `SecretStorage`, never leave the extension host, and are redacted from all logs and error messages.
+
+---
+
 ## Requirements
 
 - **VS Code:** `^1.90.0` or newer.

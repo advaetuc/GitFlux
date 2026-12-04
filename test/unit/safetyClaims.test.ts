@@ -1,4 +1,9 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+
+vi.mock("vscode", () => ({
+  authentication: { getSession: vi.fn(() => Promise.resolve(undefined)) },
+  window: { showInputBox: vi.fn(() => Promise.resolve(undefined)) },
+}));
 import { buildExecPlan, buildAmendExecPlan } from "../../src/core/execPlan";
 import { renderShell } from "../../src/core/shellRender";
 import type {
@@ -169,5 +174,88 @@ describe("Behavioral Safety Claims", () => {
         }
       }
     }
+  });
+
+  describe("Phase 7 (v2 Identity Check) Safety Claims", () => {
+    it("provider = off makes zero fetch calls", async () => {
+      const { inspectIdentity } = await import("../../src/host/identityService");
+      const { GitHubAuthService } = await import("../../src/host/githubAuth");
+      const { StateStore } = await import("../../src/host/stateStore");
+      const fs = await import("node:fs");
+      const os = await import("node:os");
+      const path = await import("node:path");
+      const cp = await import("node:child_process");
+
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gitflux-sc-off-"));
+      let fetchCalled = false;
+      const origFetch = globalThis.fetch;
+      globalThis.fetch = (() => {
+        fetchCalled = true;
+        return Promise.reject(new Error("unexpected fetch"));
+      }) as typeof fetch;
+      try {
+        cp.execFileSync("git", ["init"], { cwd: dir });
+        const mockMemento = {
+          keys: () => [],
+          get: () => undefined,
+          update: () => Promise.resolve(),
+        };
+        const mockSecrets = {
+          get: () => Promise.resolve(undefined),
+          store: () => Promise.resolve(),
+          delete: () => Promise.resolve(),
+          onDidChange: () => ({ dispose: () => {} }),
+        };
+        const auth = new GitHubAuthService(dir, mockSecrets as never);
+        const store = new StateStore(mockMemento as never);
+
+        const report = await inspectIdentity({
+          gitPath: "git",
+          repoRoot: dir,
+          remoteUrls: ["https://github.com/advaetuc/GitFlux.git"],
+          providerSetting: "off",
+          authService: auth,
+          stateStore: store,
+          globalStoragePath: dir,
+        });
+
+        expect(report.account).toBeUndefined();
+        expect(fetchCalled).toBe(false);
+      } finally {
+        globalThis.fetch = origFetch;
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("tokens never appear in logs or errors via redactSecrets", async () => {
+      const { redactSecrets } = await import("../../src/host/githubClient");
+      const samples = [
+        "ghp_1234567890abcdefghij1234",
+        "github_pat_1234567890_abcdefghij1234",
+        "gho_1234567890abcdefghij",
+        "ghu_1234567890abcdefghij",
+      ];
+      for (const tok of samples) {
+        const out = redactSecrets(`Authorization: Bearer ${tok} failed (${tok})`);
+        expect(out).not.toContain(tok);
+      }
+    });
+
+    it("no WebviewToHost message ever accepts a token field", async () => {
+      const { isWebviewToHost } = await import("../../src/host/messages");
+      const types = [
+        { type: "tab", tab: "identity" },
+        { type: "identity.refresh" },
+        { type: "identity.signIn" },
+        { type: "identity.useProvider", provider: "pat" },
+        { type: "identity.setToken" },
+        { type: "identity.clearToken" },
+        { type: "identity.publicProbe" },
+        { type: "identity.confirm", confirmed: true },
+      ];
+      for (const msg of types) {
+        expect(isWebviewToHost({ ...msg, token: "ghp_1234567890abcdefghij" })).toBe(false);
+      }
+    });
   });
 });

@@ -139,4 +139,24 @@ describe("isWebviewToHost (§7.2)", () => {
       });
     }
   });
+
+  it("validates Protocol v2 tab and identity.* messages and rejects token fields", () => {
+    expect(isWebviewToHost({ type: "tab", tab: "commit" })).toBe(true);
+    expect(isWebviewToHost({ type: "tab", tab: "identity" })).toBe(true);
+    expect(isWebviewToHost({ type: "tab", tab: "bulk" })).toBe(false);
+
+    expect(isWebviewToHost({ type: "identity.refresh" })).toBe(true);
+    expect(isWebviewToHost({ type: "identity.setToken" })).toBe(true);
+    expect(isWebviewToHost({ type: "identity.clearToken" })).toBe(true);
+    expect(isWebviewToHost({ type: "identity.publicProbe" })).toBe(true);
+    expect(isWebviewToHost({ type: "identity.signIn", forceNew: true })).toBe(true);
+    expect(isWebviewToHost({ type: "identity.useProvider", provider: "ghcli" })).toBe(true);
+    expect(isWebviewToHost({ type: "identity.useProvider", provider: "bad" })).toBe(false);
+    expect(isWebviewToHost({ type: "identity.confirm", confirmed: true, claimedLogin: "advaetuc" })).toBe(true);
+    expect(isWebviewToHost({ type: "identity.confirm", confirmed: true, claimedLogin: "bad login!" })).toBe(false);
+
+    expect(isWebviewToHost({ type: "identity.setToken", token: "ghp_secret" })).toBe(false);
+    expect(isWebviewToHost({ type: "identity.refresh", token: "ghp_secret" })).toBe(false);
+    expect(isWebviewToHost({ type: "identity.confirm", confirmed: true, token: "ghp_secret" })).toBe(false);
+  });
 });

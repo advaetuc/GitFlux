@@ -60,6 +60,21 @@
         "command": "gitflux.openForSelection",
         "title": "Commit With Custom Date…",
         "category": "Git"
+      },
+      {
+        "command": "gitflux.github.setToken",
+        "title": "GitFlux: Set GitHub Personal Access Token…",
+        "category": "GitFlux"
+      },
+      {
+        "command": "gitflux.github.clearToken",
+        "title": "GitFlux: Clear GitHub Personal Access Token",
+        "category": "GitFlux"
+      },
+      {
+        "command": "gitflux.clearData",
+        "title": "GitFlux: Clear Stored Data",
+        "category": "GitFlux"
       }
     ],
     "views": {
@@ -146,6 +161,26 @@
           "default": false,
           "scope": "application",
           "markdownDescription": "Press Enter automatically after **Send to Terminal**. Application-scoped so a repository's `.vscode/settings.json` cannot enable it."
+        },
+        "gitflux.github.provider": {
+          "type": "string",
+          "enum": ["auto", "vscode", "ghcli", "pat", "off"],
+          "default": "auto",
+          "scope": "application",
+          "markdownDescription": "Authentication provider used for GitHub Identity Check."
+        },
+        "gitflux.identity.extraEmails": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "scope": "application",
+          "markdownDescription": "Additional email addresses treated as yours in Identity Check."
+        },
+        "gitflux.identity.requireVerified": {
+          "type": "boolean",
+          "default": false,
+          "scope": "application",
+          "markdownDescription": "Block direct Run Now commits unless the active commit identity is verified or manually confirmed."
         }
       }
     }

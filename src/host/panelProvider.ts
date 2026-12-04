@@ -24,10 +24,15 @@ import {
   CONFIG_WORKING_HOURS_START,
   CONFIG_WORKING_HOURS_END,
   CONFIG_PUSH_DEFAULT_ENABLED,
+  CONFIG_GITHUB_PROVIDER,
+  CONFIG_IDENTITY_REQUIRE_VERIFIED,
   VIEW_ID,
 } from "./ids";
 import type { HeadState, ShellKind, ShellSetting } from "../core/types";
 import type { API as GitAPI, Repository } from "./vendor/git";
+import { buildConfirmationKey, inspectIdentity } from "./identityService";
+import type { GitHubAuthService, ProviderSetting } from "./githubAuth";
+import type { StateStore } from "./stateStore";
 
 export function resolveEffectiveShell(
   draftShell: ShellSetting,
@@ -55,8 +60,48 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
   constructor(
     private readonly extensionUri: vscode.Uri,
     private readonly outputChannel: vscode.OutputChannel,
+    private readonly v2Deps?: {
+      readonly stateStore?: StateStore;
+      readonly authService?: GitHubAuthService;
+      readonly globalStoragePath?: string;
+    },
   ) {
     void this.initGit();
+  }
+
+  public async refreshIdentity(runPublicProbe = false): Promise<void> {
+    if (!this.webviewReady || !this.v2Deps?.stateStore || !this.v2Deps.authService) {
+      return;
+    }
+    const gitApi = this.gitApi ?? (await getGitApi());
+    const repo = this.getActiveRepository(gitApi);
+    if (!repo) return;
+
+    const cfg = vscode.workspace.getConfiguration();
+    const providerSetting = cfg.get<ProviderSetting>(CONFIG_GITHUB_PROVIDER, "auto");
+    const remoteUrls = repo.state.remotes
+      .flatMap((r) => [r.fetchUrl, r.pushUrl])
+      .filter((u): u is string => typeof u === "string" && u.length > 0);
+    const head = buildHeadState(repo);
+    const currentBranch = head.kind === "branch" ? head.name : undefined;
+
+    const report = await inspectIdentity({
+      gitPath: gitApi?.git.path ?? "git",
+      repoRoot: repo.rootUri.fsPath,
+      remoteUrls,
+      ...(currentBranch !== undefined ? { currentBranch } : {}),
+      providerSetting,
+      authService: this.v2Deps.authService,
+      stateStore: this.v2Deps.stateStore,
+      globalStoragePath: this.v2Deps.globalStoragePath ?? repo.rootUri.fsPath,
+      runPublicProbe,
+    });
+
+    this.postMessage({
+      type: "identity.report",
+      repoId: repo.rootUri.fsPath,
+      report,
+    });
   }
 
   public async initGit(): Promise<GitAPI | undefined> {
@@ -401,6 +446,7 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
         const activeRepo = this.getActiveRepository(gitApi);
         if (activeRepo) {
           void this.pushActivity(activeRepo, buildHeadState(activeRepo));
+          void this.refreshIdentity();
         }
 
         if (this.pendingPreselect) {
@@ -428,6 +474,7 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
           const snapshot = await buildRepoSnapshot(repo, msg.repoId);
           this.postMessage({ type: "snapshot", snapshot });
           void this.pushActivity(repo, snapshot.head);
+          void this.refreshIdentity();
         }
         break;
       }
@@ -631,6 +678,41 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
           return;
         }
 
+        const requireVerified = vscode.workspace
+          .getConfiguration()
+          .get<boolean>(CONFIG_IDENTITY_REQUIRE_VERIFIED, false);
+        if (requireVerified && this.v2Deps?.stateStore && this.v2Deps.authService) {
+          const providerSetting = vscode.workspace
+            .getConfiguration()
+            .get<ProviderSetting>(CONFIG_GITHUB_PROVIDER, "auto");
+          const remoteUrls = repo.state.remotes
+            .flatMap((r) => [r.fetchUrl, r.pushUrl])
+            .filter((u): u is string => typeof u === "string" && u.length > 0);
+          const idReport = await inspectIdentity({
+            gitPath: gitApi.git.path,
+            repoRoot: repo.rootUri.fsPath,
+            remoteUrls,
+            ...(freshSnapshot.head.kind === "branch" ? { currentBranch: freshSnapshot.head.name } : {}),
+            providerSetting,
+            authService: this.v2Deps.authService,
+            stateStore: this.v2Deps.stateStore,
+            globalStoragePath: this.v2Deps.globalStoragePath ?? repo.rootUri.fsPath,
+          });
+          if (idReport.verdict !== "VERIFIED" && !idReport.confirmed) {
+            this.postMessage({
+              type: "result",
+              requestId: msg.requestId,
+              result: {
+                ok: false,
+                code: "IDENTITY_NOT_VERIFIED",
+                message: "Commit identity is not verified or confirmed (gitflux.identity.requireVerified is enabled).",
+                rolledBack: false,
+              },
+            });
+            return;
+          }
+        }
+
         const abortController = new AbortController();
         this.activeRuns.set(msg.requestId, abortController);
 
@@ -795,6 +877,86 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
         const controller = this.activeRuns.get(msg.requestId);
         if (controller) {
           controller.abort();
+        }
+        break;
+      }
+
+      case "tab": {
+        if (msg.tab === "identity") {
+          void this.refreshIdentity();
+        }
+        break;
+      }
+
+      case "identity.refresh": {
+        await this.refreshIdentity(false);
+        break;
+      }
+
+      case "identity.publicProbe": {
+        await this.refreshIdentity(true);
+        break;
+      }
+
+      case "identity.signIn": {
+        if (this.v2Deps?.authService) {
+          const res = await this.v2Deps.authService.signInInteractive(msg.forceNew === true);
+          if (!res.ok) {
+            void vscode.window.showErrorMessage(res.error);
+          }
+          await this.refreshIdentity(false);
+        }
+        break;
+      }
+
+      case "identity.useProvider": {
+        await vscode.workspace
+          .getConfiguration()
+          .update(CONFIG_GITHUB_PROVIDER, msg.provider, vscode.ConfigurationTarget.Global);
+        await this.refreshIdentity(false);
+        break;
+      }
+
+      case "identity.setToken": {
+        if (this.v2Deps?.authService) {
+          const res = await this.v2Deps.authService.promptAndStoreToken();
+          if (res.ok) {
+            await this.refreshIdentity(false);
+          }
+        }
+        break;
+      }
+
+      case "identity.clearToken": {
+        if (this.v2Deps?.authService) {
+          await this.v2Deps.authService.clearToken();
+          await this.refreshIdentity(false);
+        }
+        break;
+      }
+
+      case "identity.confirm": {
+        const repo = this.getActiveRepository(gitApi);
+        if (repo && this.v2Deps?.stateStore && this.v2Deps.authService) {
+          const providerSetting = vscode.workspace
+            .getConfiguration()
+            .get<ProviderSetting>(CONFIG_GITHUB_PROVIDER, "auto");
+          const current = await inspectIdentity({
+            gitPath: gitApi?.git.path ?? "git",
+            repoRoot: repo.rootUri.fsPath,
+            remoteUrls: [],
+            providerSetting,
+            authService: this.v2Deps.authService,
+            stateStore: this.v2Deps.stateStore,
+            globalStoragePath: this.v2Deps.globalStoragePath ?? repo.rootUri.fsPath,
+          });
+          const login = msg.claimedLogin ?? current.account?.login;
+          const key = buildConfirmationKey(login, current.commitIdentity.email);
+          await this.v2Deps.stateStore.setIdentityConfirmed(key, msg.confirmed);
+          if (msg.claimedLogin) {
+            await this.v2Deps.stateStore.setClaimedLogin(msg.claimedLogin);
+          }
+          await this.refreshIdentity(false);
         }
         break;
       }

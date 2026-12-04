@@ -2,7 +2,7 @@ import { useReducer, useEffect, useRef } from "preact/hooks";
 import { draftReducer, initialState } from "./draftReducer";
 import { getVsCodeApi } from "./vscodeApi";
 import { PROTOCOL_VERSION } from "../shared/protocol";
-import type { HostToWebview } from "../shared/protocol";
+import type { HostToWebview, Tab } from "../shared/protocol";
 import { RepoPicker } from "./components/RepoPicker";
 import { FileList } from "./components/FileList";
 import { DateTimeFields } from "./components/DateTimeFields";
@@ -12,6 +12,9 @@ import { CommandPreview } from "./components/CommandPreview";
 import { ActionBar } from "./components/ActionBar";
 import { StreakGrid } from "./components/StreakGrid";
 import { ReadinessChecklist } from "./components/ReadinessChecklist";
+import { TabBar } from "./components/TabBar";
+import { ConfirmPill } from "./components/ConfirmPill";
+import { IdentityTab } from "./components/IdentityTab";
 
 let nextRequestId = 1;
 
@@ -21,6 +24,10 @@ export function App() {
   const vscode = getVsCodeApi();
 
   useEffect(() => {
+    const saved = vscode.getState() as { activeTab?: Tab } | undefined;
+    if (saved?.activeTab === "identity" || saved?.activeTab === "commit") {
+      dispatch({ type: "SET_TAB", tab: saved.activeTab });
+    }
     // Send ready handshake to host
     vscode.postMessage({ type: "ready", protocolVersion: PROTOCOL_VERSION });
 
@@ -69,6 +76,13 @@ export function App() {
             ...(msg.dayCounts !== undefined ? { dayCounts: msg.dayCounts } : {}),
           });
           break;
+        case "identity.report":
+          dispatch({
+            type: "IDENTITY_REPORT",
+            repoId: msg.repoId,
+            report: msg.report,
+          });
+          break;
       }
     };
 
@@ -80,10 +94,13 @@ export function App() {
 
   // State persistence via vscode.setState
   useEffect(() => {
-    if (state.activeRepoId) {
-      vscode.setState(state.draft);
-    }
-  }, [state.draft, state.activeRepoId]);
+    vscode.setState({ draft: state.draft, activeTab: state.activeTab });
+  }, [state.draft, state.activeTab, state.activeRepoId]);
+
+  const handleSelectTab = (tab: Tab) => {
+    dispatch({ type: "SET_TAB", tab });
+    vscode.postMessage({ type: "tab", tab });
+  };
 
   const handleCommit = () => {
     const requestId = `req-${String(nextRequestId++)}`;
@@ -122,30 +139,7 @@ export function App() {
 
   return (
     <div class="app-container">
-      {/* Stale Paths Notice */}
-      {state.stalePathsNotice && (
-        <div class="banner banner-info">
-          <span class="banner-text">{state.stalePathsNotice}</span>
-          <button
-            type="button"
-            class="banner-close"
-            onClick={() => {
-              dispatch({ type: "DISMISS_STALE_NOTICE" });
-            }}
-          >
-            ×
-          </button>
-        </div>
-      )}
-
-      {/* Blockers Banner */}
-      {blockers.length > 0 && (
-        <div class="banner banner-error">
-          <span class="banner-text">
-            Operation blocked: repository has active {blockers.join(", ")}.
-          </span>
-        </div>
-      )}
+      <TabBar activeTab={state.activeTab} onSelectTab={handleSelectTab} />
 
       {/* Repo Picker (when > 1 repo) */}
       <RepoPicker
@@ -157,7 +151,43 @@ export function App() {
         }}
       />
 
-      {/* Changed Files */}
+      {state.activeTab === "identity" ? (
+        <IdentityTab report={state.identityReport} />
+      ) : (
+        <>
+          <ConfirmPill
+            report={state.identityReport}
+            onOpenIdentity={() => {
+              handleSelectTab("identity");
+            }}
+          />
+
+          {/* Stale Paths Notice */}
+          {state.stalePathsNotice && (
+            <div class="banner banner-info">
+              <span class="banner-text">{state.stalePathsNotice}</span>
+              <button
+                type="button"
+                class="banner-close"
+                onClick={() => {
+                  dispatch({ type: "DISMISS_STALE_NOTICE" });
+                }}
+              >
+                ×
+              </button>
+            </div>
+          )}
+
+          {/* Blockers Banner */}
+          {blockers.length > 0 && (
+            <div class="banner banner-error">
+              <span class="banner-text">
+                Operation blocked: repository has active {blockers.join(", ")}.
+              </span>
+            </div>
+          )}
+
+          {/* Changed Files */}
       <FileList
         files={state.snapshot?.files ?? []}
         selectedPaths={state.draft.paths}
@@ -273,6 +303,8 @@ export function App() {
           dispatch({ type: "SET_DETACHED_ACK", acknowledged });
         }}
       />
+        </>
+      )}
     </div>
   );
 }

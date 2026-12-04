@@ -1,6 +1,10 @@
 import type { WebviewToHost, CommitDraft } from "../shared/protocol";
 import type { LocalDateTime, ShellSetting } from "../core/types";
 
+const ALLOWED_TABS = new Set<string>(["commit", "identity"]);
+const ALLOWED_PROVIDERS = new Set<string>(["auto", "vscode", "ghcli", "pat", "off"]);
+const CLAIMED_LOGIN_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+
 const ALLOWED_SHELLS: readonly ShellSetting[] = [
   "auto",
   "bash",
@@ -91,6 +95,9 @@ export function isWebviewToHost(raw: unknown): raw is WebviewToHost {
   }
 
   const msg = raw as Record<string, unknown>;
+  if ("token" in msg) {
+    return false;
+  }
   const type = msg["type"];
   if (typeof type !== "string") {
     return false;
@@ -117,6 +124,32 @@ export function isWebviewToHost(raw: unknown): raw is WebviewToHost {
         return false;
       }
       return isCommitDraft(msg["draft"]);
+    }
+    case "tab": {
+      return typeof msg["tab"] === "string" && ALLOWED_TABS.has(msg["tab"]);
+    }
+    case "identity.refresh":
+    case "identity.setToken":
+    case "identity.clearToken":
+    case "identity.publicProbe": {
+      return !("token" in msg);
+    }
+    case "identity.signIn": {
+      if ("token" in msg) return false;
+      return msg["forceNew"] === undefined || typeof msg["forceNew"] === "boolean";
+    }
+    case "identity.useProvider": {
+      return (
+        !("token" in msg) &&
+        typeof msg["provider"] === "string" &&
+        ALLOWED_PROVIDERS.has(msg["provider"])
+      );
+    }
+    case "identity.confirm": {
+      if ("token" in msg) return false;
+      if (typeof msg["confirmed"] !== "boolean") return false;
+      const login = msg["claimedLogin"];
+      return login === undefined || (typeof login === "string" && CLAIMED_LOGIN_RE.test(login));
     }
     default:
       return false;
