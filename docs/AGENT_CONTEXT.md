@@ -2,7 +2,7 @@
 
 > **Last Updated:** December 2026  
 > **Extension ID:** `advaetuc.gitflux`  
-> **Version:** `0.3.1` (v2 Phases 6–10 Complete; ready for owner release tag)  
+> **Version:** `0.4.0` (v2 Phases 6–10 Complete; v0.4.1 hardening blueprint ratified)  
 > **Marketplace:** [https://marketplace.visualstudio.com/items?itemName=advaetuc.gitflux](https://marketplace.visualstudio.com/items?itemName=advaetuc.gitflux)  
 > **Repository:** [https://github.com/advaetuc/GitFlux](https://github.com/advaetuc/GitFlux)
 
@@ -14,9 +14,9 @@ GitFlux is a high-reliability, zero-runtime-dependency VS Code extension that en
 
 - **Current State:** Phases 0–10 implemented and verified (`PROTOCOL_VERSION = 2`, 12-file VSIX allowlist).
 - **CI / Matrix Health:** 100% green workflows across Ubuntu Linux, macOS, and Windows.
-- **Test Metrics:** 622 passed | 36 skipped across 42 test files (including 90 executed shell-matrix hostile vector tests).
+- **Test Metrics:** 628 passed | 36 skipped across 43 test files (including 90 executed shell-matrix hostile vector tests).
 - **Coverage:** **99.48%** line coverage across `src/core/**` (enforced minimum: 95%).
-- **Bundle Footprint:** `dist/extension.js` (99.92 KB, budget `≤ 100 KB`), `dist/webview/main.js` (65.50 KB raw, 21.10 KiB gzip, budget `≤ 24 KB`).
+- **Bundle Footprint:** `dist/extension.js` (102,282 bytes / 99.88 KB, budget `≤ 100 KB`), `dist/webview/main.js` (68,870 bytes raw / 67.26 KB, 22,287 bytes gzip / 21.76 KiB, budget `≤ 24 KB`).
 - **Runtime Dependencies:** Zero (`dependencies: {}`).
 
 ---
@@ -76,11 +76,15 @@ The repository maintains an authoritative set of markdown records under `docs/`:
 | Document | Authority Level | Description |
 | :--- | :--- | :--- |
 | `docs/blueprint.md` | Primary Architecture (Read-Only) | Technical source of truth. Must **never** be edited directly. |
-| `docs/amendments.md` | Ratified Amendments | Overrules blueprint where conflicts exist (AM-01 through AM-18). |
+| `docs/blueprint-v2.md` | Feature Blueprint v2 (Read-Only) | Validated v2 feature architecture (Identity Check, Activity Map, Backlog Spread). |
+| `docs/blueprint-v3.md` | Hardening Blueprint v3 (Read-Only) | Ratified v0.4.1 hardening and polish plan (AM-26 through AM-32). |
+| `docs/amendments.md` | Ratified Amendments | Overrules blueprint where conflicts exist (AM-01 through AM-25). |
 | `docs/deviations.md` | Formal Deviations | Documents deliberate deviations from the initial blueprint. |
-| `docs/spikes.md` | Spikes Record | Runtime observation notes from proof-of-concept spikes S1–S5. |
+| `docs/spikes.md` | Spikes Record | Runtime observation notes from proof-of-concept spikes S1–S14. |
 | `docs/identity.md` | Identity Resolution | Identity tokens, publisher configuration, and package metadata. |
 | `docs/smoke-test.md` | Verification Script | Detailed manual walkthrough for testing in Extension Development Host. |
+| `docs/ONBOARDING_PROMPT.md` | Onboarding Prompt | Reusable prompt template for onboarding new AI coding agents. |
+| `CHANGELOG.md` | Release History | Keep-a-Changelog release notes across `0.2.2`–`0.4.0`. |
 | `AGENTS.md` | Operating Manual | Hard rules, Gotchas, and instructions for AI coding agents. |
 
 ---

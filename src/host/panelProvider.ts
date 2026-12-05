@@ -997,10 +997,6 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
 
   private async setProvider(provider: ProviderSetting): Promise<void> {
     const cfg = vscode.workspace.getConfiguration();
-    const inspected = cfg.inspect<ProviderSetting>(CONFIG_GITHUB_PROVIDER);
-    if (inspected?.workspaceValue !== undefined) {
-      await cfg.update(CONFIG_GITHUB_PROVIDER, provider, vscode.ConfigurationTarget.Workspace);
-    }
     await cfg.update(CONFIG_GITHUB_PROVIDER, provider, vscode.ConfigurationTarget.Global);
   }
 

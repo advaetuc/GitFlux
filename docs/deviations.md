@@ -61,3 +61,13 @@ Repository contains `.gitattributes` specifying `* text=auto`.
 Resolution chosen (and why it is the safer/more restrictive option):
 Retained `.gitattributes` to enforce consistent LF line endings across POSIX and Windows runners, preventing CRLF corruption of shell scripts (`docs/spikes/s1.sh`, `docs/spikes/s2.sh`) and cross-platform matrix test assertions on Windows checkouts.
 Impact on tests/docs: Shell matrix and fixture tests remain reliable when cloned across Windows, macOS, and Linux runners.
+
+---
+
+DEV-7 | Phase 10 / v0.4.0 | Blueprint v2 §1.3
+Expected (per source): Ship v2 features across split minor releases: `v0.4.0` (Identity Check — F2), `v0.5.0` (Multi-Repo Activity Map — F3), and `v0.6.0` (Backlog Spread — F1).
+Observed (evidence: command + output excerpt):
+Phases 6–10 and post-Gate-10 audit fixes completed and verified all three features together (`PROTOCOL_VERSION = 2`, 43 test files, 628 passed / 36 skipped, 99.48% core line coverage, 12-file VSIX).
+Resolution chosen (and why it is the safer/more restrictive option):
+Shipped Identity Check (F2), Multi-Repo Activity Map (F3), and Backlog Spread (F1) together in a unified `v0.4.0` release rather than three separate minor releases, avoiding intermediate feature-flag fragmentation while preserving every safety invariant.
+Impact on tests/docs: Recorded in `CHANGELOG.md` under `[0.4.0]` and reflected in `docs/AGENT_CONTEXT.md`.

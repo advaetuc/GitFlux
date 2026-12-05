@@ -17,11 +17,14 @@ GitFlux/
 │   ├── assets/                    # Technical SVG diagrams & 2x PNG Marketplace renders (hero, arch, pipeline)
 │   ├── blueprint.md               # Finalized Technical Architecture Blueprint (READ-ONLY)
 │   ├── blueprint-v2.md            # Validated v2 Feature Blueprint (READ-ONLY)
+│   ├── blueprint-v3.md            # Ratified v0.4.1 Hardening & Polish Blueprint (READ-ONLY)
 │   ├── amendments.md              # Ratified architectural amendments (AM-01 through AM-25)
 │   ├── baseline-v0.3.x.md         # Pre-v2 baseline metrics snapshot
+│   ├── baseline-v0.4.0.md         # v0.4.0 baseline metrics snapshot
 │   ├── deviations.md              # Formal deviation register (if any)
 │   ├── environment.md             # Development environment probe output
 │   ├── identity.md                # Identity resolution & publication manifest
+│   ├── ONBOARDING_PROMPT.md       # Agent onboarding prompt template
 │   ├── smoke-test.md              # Interactive smoke test procedure
 │   └── spikes.md                  # Prototype spikes (S1–S14) verification record
 ├── src/
@@ -76,6 +79,7 @@ GitFlux/
 │   ├── integration/               # vscode-test integration test suite
 │   ├── shell-matrix/              # 18 hostile vector tests across 7 shell dialects
 │   └── unit/                      # Fast Vitest unit tests for Core, Host, and Webview
+├── CHANGELOG.md                   # Release changelog
 ├── esbuild.mjs                    # Bundler config for host extension and Preact webview
 ├── eslint.config.mjs              # Flat config enforcing AM-09 architectural fitness rules
 ├── package.json                   # Manifest with zero runtime dependencies
@@ -95,7 +99,7 @@ Always use these exact scripts. Do not introduce alternative build steps:
 | `npm run build` | Compiles extension and webview via `esbuild.mjs` | `dist/extension.js` **≤ 100 KB**, `dist/webview/main.js` **≤ 24 KB** gzip |
 | `npm run typecheck` | Validates TypeScript across Host, Webview, and Tests | Zero type errors across all tsconfigs |
 | `npm run lint` | Runs ESLint 9 flat config across `src/` and `test/` | Zero warnings and zero errors (`--max-warnings 0`) |
-| `npm test` | Runs full Vitest unit and fixture test suite | All 42 test files pass (622+ tests) |
+| `npm test` | Runs full Vitest unit and fixture test suite | All 43 test files pass (628 passed, 36 skipped on macOS) |
 | `npm run test:coverage` | Runs unit tests with v8 code coverage | `src/core/**` line coverage **≥ 95%** (currently 99.48%) |
 | `REQUIRE_SHELLS=bash,zsh,sh,fish,pwsh npm run test:shell` | Runs 18 hostile vectors on installed shells | 90 passed, 36 skipped on macOS/Linux |
 | `npm run package` | Builds and packages into production `.vsix` | Generates `.vsix` without git tags |
@@ -138,9 +142,9 @@ Enforced automatically by `eslint.config.mjs` and tested by `test/unit/lint-fitn
 
 ---
 
-## 4. The 6 Critical Engineering Gotchas
+## 4. The 9 Critical Engineering Gotchas
 
-These six issues required deep architectural troubleshooting during v0.1.0–v0.2.2 development. **Do not modify or refactor these patterns without reading this section:**
+These nine issues required deep architectural troubleshooting during v0.1.0–v0.4.0 development. **Do not modify or refactor these patterns without reading this section:**
 
 ### Gotcha 1: `esbuild.mjs` Preact JSX Runtime
 - **The Issue:** If `webviewOptions` in `esbuild.mjs` omits explicit JSX configuration, esbuild defaults to standard React and emits `React.createElement(...)`. In the webview, `React` is not imported, throwing `ReferenceError: React is not defined` at runtime.

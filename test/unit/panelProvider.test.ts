@@ -575,10 +575,13 @@ describe("CommitPanelProvider webview handshake & debounce", () => {
     expect(storedProvider).toBe("vscode");
     expect(mockUpdate).toHaveBeenLastCalledWith("gitflux.github.provider", "vscode", 1);
 
-    // Workspace-scoped override is also updated so Global doesn't get shadowed
+    // Application-scoped setting: always updates Global (1), never Workspace (2)
     mockInspect.mockReturnValue({ workspaceValue: "off" });
+    mockUpdate.mockClear();
     await mockView.sendMessage({ type: "identity.signIn" });
-    expect(mockUpdate).toHaveBeenCalledWith("gitflux.github.provider", "vscode", 2);
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
+    expect(mockUpdate).toHaveBeenCalledWith("gitflux.github.provider", "vscode", 1);
+    expect(mockUpdate).not.toHaveBeenCalledWith("gitflux.github.provider", expect.anything(), 2);
     provider.dispose();
   });
 });

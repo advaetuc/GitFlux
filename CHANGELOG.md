@@ -12,7 +12,7 @@ All notable changes to **GitFlux** are documented in this file.
 
 ### Fixed
 - Live streak and Activity Map refresh after commits, HEAD date amends, external Git state changes, and bulk runs/undos.
-- Provider switching between VS Code GitHub sign-in, GitHub CLI, and PAT (including workspace-level setting overrides and interactive session caching).
+- Provider switching between VS Code GitHub sign-in, GitHub CLI, and PAT (updating the application-scoped Global setting and interactive session caching).
 - Clamped GitHub GraphQL `contributionsCollection` queries to 365 days and surfaced GraphQL error details.
 - Forced POSIX basic regular expressions (`-c grep.patternType=basic`) during commit scanning so GitHub noreply emails containing `+` always match.
 
