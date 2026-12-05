@@ -343,4 +343,56 @@ echo '{"name":"GitFlux","owner":{"login":"advaetuc"},"default_branch":"main","fo
       },
     });
   });
+
+  it("redacts Authorization headers and URL-embedded credentials in redactSecrets, GraphQL errors, and gh stderr (S-6)", async () => {
+    expect(redactSecrets("Authorization: token secret123456")).toBe("Authorization: [REDACTED]");
+    expect(redactSecrets("authorization: Bearer jwt.tok.en")).toBe("authorization: [REDACTED]");
+    expect(redactSecrets("https://alice:s3cr3t@github.com/org/repo.git")).toBe(
+      "https://[REDACTED]@github.com/org/repo.git",
+    );
+
+    const { server, baseUrl } = await startServer((_req, res) => {
+      res.setHeader("content-type", "application/json");
+      res.end(
+        JSON.stringify({
+          data: null,
+          errors: [
+            {
+              message:
+                "Failed against https://bot:topsecret@github.com/x with Authorization: token tok_abc",
+            },
+          ],
+        }),
+      );
+    });
+    servers.push(server);
+
+    const client = new HttpGitHubClient({ token: "ghp_secret12345678901234", baseUrl });
+    const res = await client.getContributionCalendar("advaetuc", "2025-11-30T00:00:00Z", "2026-12-05T23:59:59Z");
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.error.message).not.toContain("topsecret");
+      expect(res.error.message).not.toContain("tok_abc");
+      expect(res.error.message).toContain("[REDACTED]");
+    }
+  });
+
+  it("aborts chunked responses without Content-Length when streaming past 2 MB (S-7)", async () => {
+    const { server, baseUrl } = await startServer((_req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      const chunk = Buffer.alloc(512 * 1024, 97);
+      for (let i = 0; i < 6; i++) {
+        res.write(chunk);
+      }
+      res.end();
+    });
+    servers.push(server);
+
+    const client = new HttpGitHubClient({ baseUrl });
+    const res = await client.getViewer();
+    expect(res).toEqual({
+      ok: false,
+      error: { code: "BAD_RESPONSE", message: "Response exceeded 2 MB size limit." },
+    });
+  });
 });

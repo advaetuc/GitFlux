@@ -142,6 +142,7 @@
             "cmd"
           ],
           "default": "auto",
+          "scope": "application",
           "markdownDescription": "Shell dialect used for the Copy and Send to Terminal commands. `auto` follows the default terminal profile."
         },
         "gitflux.workingHours.start": {
@@ -159,6 +160,7 @@
         "gitflux.push.defaultEnabled": {
           "type": "boolean",
           "default": false,
+          "scope": "application",
           "markdownDescription": "Whether the **Push after commit** option starts checked."
         },
         "gitflux.terminal.autoRun": {

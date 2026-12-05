@@ -4,7 +4,7 @@ import { fnv1a32 } from "../core/planHash";
 import { parseGitHubRemote } from "../core/remoteUrl";
 import { addDays, dayStartEpoch } from "../core/utcDay";
 import { parseGitVersion } from "./gitApi";
-import { readGit } from "./runner";
+import { READ_ONLY_GIT_FLAGS, readGit } from "./runner";
 import type { RepoSetEntry } from "./repoSet";
 
 const SCAN_OPTS = { timeoutMs: 30_000, env: { GIT_OPTIONAL_LOCKS: "0" } };
@@ -12,7 +12,7 @@ const CONCURRENCY_POOL = 4;
 const MAX_AUTHOR_FLAGS = 20;
 
 function gitScan(gitPath: string, cwd: string, args: readonly string[]) {
-  return readGit(gitPath, cwd, ["-c", "core.fsmonitor=false", "-c", "grep.patternType=basic", ...args], SCAN_OPTS);
+  return readGit(gitPath, cwd, [...READ_ONLY_GIT_FLAGS, "-c", "grep.patternType=basic", ...args], SCAN_OPTS);
 }
 
 export type LocalRepoHint =
@@ -87,7 +87,7 @@ async function supportsSinceAsFilter(gitPath: string, cwd: string): Promise<bool
   const cached = gitSinceFilterSupport.get(gitPath);
   if (cached !== undefined) return cached;
 
-  const verRes = await readGit(gitPath, cwd, ["--version"], {
+  const verRes = await readGit(gitPath, cwd, [...READ_ONLY_GIT_FLAGS, "--version"], {
     timeoutMs: 5_000,
     env: SCAN_OPTS.env,
   });

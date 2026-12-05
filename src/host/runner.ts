@@ -112,6 +112,45 @@ export function buildGitEnv(extraEnv?: Readonly<Record<string, string>>): Record
   return env;
 }
 
+const GH_ENV_ALLOWLIST = new Set([
+  "PATH",
+  "Path",
+  "PATHEXT",
+  "HOME",
+  "USERPROFILE",
+  "HOMEDRIVE",
+  "HOMEPATH",
+  "XDG_CONFIG_HOME",
+  "APPDATA",
+  "LOCALAPPDATA",
+  "LANG",
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "NO_PROXY",
+  "http_proxy",
+  "https_proxy",
+  "no_proxy",
+  "TMPDIR",
+  "TEMP",
+  "TMP",
+]);
+
+function buildGhEnv(extraEnv?: Record<string, string>): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, val] of Object.entries(process.env)) {
+    if (val === undefined) continue;
+    if (GH_ENV_ALLOWLIST.has(key) || key.startsWith("LC_")) {
+      env[key] = val;
+    }
+  }
+  env["GIT_TERMINAL_PROMPT"] = "0";
+  env["LC_MESSAGES"] = "C";
+  if (extraEnv) {
+    Object.assign(env, extraEnv);
+  }
+  return env;
+}
+
 /**
  * Runs git executable directly with argv array (never touches a shell).
  */
@@ -120,11 +159,12 @@ function execDirect(
   argv: readonly string[],
   options: RunGitOptions,
   defaultTimeoutMs: number,
+  envOverride?: NodeJS.ProcessEnv,
 ): Promise<RunGitResult> {
   return new Promise((resolve) => {
     const execOptions: ExecFileOptionsWithStringEncoding & { shell: false } = {
       cwd: options.cwd,
-      env: buildGitEnv(options.env),
+      env: envOverride ?? buildGitEnv(options.env),
       timeout: options.timeoutMs ?? defaultTimeoutMs,
       maxBuffer: 10 * 1024 * 1024,
       windowsHide: true,
@@ -190,6 +230,19 @@ export async function readGit(
   return { ok: false, error: "NONZERO" };
 }
 
+export const READ_ONLY_GIT_FLAGS = [
+  "-c",
+  "core.fsmonitor=false",
+  "-c",
+  "core.pager=cat",
+  "-c",
+  "diff.external=",
+  "-c",
+  "core.sshCommand=false",
+  "-c",
+  "protocol.ext.allow=never",
+] as const;
+
 const ALLOWED_EXECUTABLES = new Set<string>(["git", "gh"]);
 
 function isExecutableFile(filePath: string, platform: NodeJS.Platform): boolean {
@@ -212,6 +265,7 @@ function isExecutableFile(filePath: string, platform: NodeJS.Platform): boolean 
 export function resolveExecutable(
   name: "git" | "gh",
   envOverride?: NodeJS.ProcessEnv,
+  platformOverride: NodeJS.Platform = process.platform,
 ): string | undefined {
   if (!ALLOWED_EXECUTABLES.has(name)) {
     return undefined;
@@ -222,11 +276,17 @@ export function resolveExecutable(
     return undefined;
   }
 
-  const platform = process.platform;
+  const platform = platformOverride;
   const entries = pathVal.split(path.delimiter);
   const exts =
     platform === "win32"
-      ? (env["PATHEXT"] ?? ".EXE;.CMD;.BAT;.COM").split(";").filter(Boolean)
+      ? (env["PATHEXT"] ?? ".EXE;.COM")
+          .split(";")
+          .map((e) => e.trim())
+          .filter((e) => {
+            const lower = e.toLowerCase();
+            return Boolean(lower) && lower !== ".cmd" && lower !== ".bat";
+          })
       : [""];
 
   for (const rawEntry of entries) {
@@ -236,6 +296,10 @@ export function resolveExecutable(
     }
     for (const ext of exts) {
       const candidate = path.join(entry, ext ? `${name}${ext}` : name);
+      const lower = candidate.toLowerCase();
+      if (lower.endsWith(".cmd") || lower.endsWith(".bat")) {
+        continue;
+      }
       if (isExecutableFile(candidate, platform)) {
         return candidate;
       }
@@ -272,7 +336,8 @@ export function runExecutable(
     });
   }
 
-  return execDirect(resolved, argv, options, 30_000);
+  const childEnv = name === "gh" ? buildGhEnv(options.env) : undefined;
+  return execDirect(resolved, argv, options, 30_000, childEnv);
 }
 
 /**

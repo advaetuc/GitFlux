@@ -352,4 +352,122 @@ describe("bulkRunner (real git fixtures)", () => {
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it("aborts atomic undo with UNDO_HEAD_MOVED if HEAD moves after preflight without touching index or worktree (AM-30 / S-4)", async () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "gitflux-undo-race-")));
+    try {
+      const r1 = path.join(root, "repo1");
+      initBaseRepo(r1);
+      fs.writeFileSync(path.join(r1, "a.txt"), "changed-a\n");
+
+      const planRes = planBulk({
+        items: [{ repoKey: "r1", repoRoot: r1, repoName: "repo1", path: "a.txt" as GitPath, untracked: true }],
+        repoOrder: ["r1"],
+        today: mustDay("2026-12-04"),
+        lookbackDays: 3,
+        maxPerDay: 1,
+        maxCommits: 60,
+        skipWeekends: false,
+        strategy: "newest-first",
+        occupied: new Set(),
+        offsetMinutes: 0,
+        window: { startMinutes: 570, endMinutes: 1110 },
+        seed: 7,
+        messageTemplate: "feat: {name}",
+      });
+      expect(planRes.ok).toBe(true);
+      if (!planRes.ok) return;
+
+      const store = new StateStore(createMemoryMemento());
+      const runRes = await executeBulkPlan({
+        gitPath: "git",
+        plan: planRes.value,
+        repoMap: new Map([["r1", { repo: makeMockRepo(r1, [{ file: "a.txt", status: 7 }]), name: "repo1" }]]),
+        pushAfter: false,
+        stateStore: store,
+      });
+      expect(runRes.ok).toBe(true);
+
+      // Wrapper git script that advances HEAD right when `branch -r --contains` runs (simulating a concurrent commit between preflight and update-ref)
+      const wrapper = path.join(root, "race-git.sh");
+      const marker = path.join(root, "raced");
+      fs.writeFileSync(
+        wrapper,
+        `#!/bin/sh
+if [ "$1" = "branch" ] && [ ! -f "${marker}" ]; then
+  touch "${marker}"
+  git -C "${r1}" commit --allow-empty -q -m "concurrent commit"
+fi
+exec git "$@"
+`,
+        "utf8",
+      );
+      fs.chmodSync(wrapper, 0o755);
+
+      const stagedBefore = execFileSync("git", ["diff", "--cached"], { cwd: r1, encoding: "utf8" });
+      const worktreeBefore = fs.readFileSync(path.join(r1, "a.txt"), "utf8");
+
+      const undoRes = await undoBulkRun(wrapper, new Map([["r1", makeMockRepo(r1)]]), runRes.runId, store);
+      expect(undoRes).toMatchObject({ ok: false, code: "UNDO_HEAD_MOVED" });
+
+      expect(execFileSync("git", ["diff", "--cached"], { cwd: r1, encoding: "utf8" })).toBe(stagedBefore);
+      expect(fs.readFileSync(path.join(r1, "a.txt"), "utf8")).toBe(worktreeBefore);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("times out a hanging repo.push and releases the repository mutex cleanly (S-10)", async () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "gitflux-push-timeout-")));
+    try {
+      const bare = path.join(root, "origin.git");
+      execFileSync("git", ["init", "--bare", "-q", bare]);
+      const r1 = path.join(root, "repo1");
+      initBaseRepo(r1);
+      execFileSync("git", ["remote", "add", "origin", bare], { cwd: r1 });
+      execFileSync("git", ["push", "-q", "-u", "origin", "main"], { cwd: r1 });
+
+      fs.writeFileSync(path.join(r1, "a.txt"), "changed\n");
+      const planRes = planBulk({
+        items: [{ repoKey: "r1", repoRoot: r1, repoName: "repo1", path: "a.txt" as GitPath, untracked: true }],
+        repoOrder: ["r1"],
+        today: mustDay("2026-12-04"),
+        lookbackDays: 3,
+        maxPerDay: 1,
+        maxCommits: 60,
+        skipWeekends: false,
+        strategy: "newest-first",
+        occupied: new Set(),
+        offsetMinutes: 0,
+        window: { startMinutes: 570, endMinutes: 1110 },
+        seed: 7,
+        messageTemplate: "feat: {name}",
+      });
+      expect(planRes.ok).toBe(true);
+      if (!planRes.ok) return;
+
+      const store = new StateStore(createMemoryMemento());
+      const hangingRepo = makeMockRepo(r1, [{ file: "a.txt", status: 7 }], () => new Promise<void>(() => {}));
+      const res = await executeBulkPlan({
+        gitPath: "git",
+        plan: planRes.value,
+        repoMap: new Map([["r1", { repo: hangingRepo, name: "repo1" }]]),
+        pushAfter: true,
+        pushTimeoutMs: 50,
+        stateStore: store,
+      });
+
+      expect(res.ok).toBe(true);
+      if (!res.ok) return;
+      expect(res.pushErrors).toHaveLength(1);
+      expect(res.pushErrors[0]?.message).toContain("timed out");
+
+      // Mutex must be released so subsequent work runs immediately
+      const { runUnderMutex } = await import("../../src/host/runner");
+      const next = await runUnderMutex("r1", () => Promise.resolve("unlocked"));
+      expect(next).toBe("unlocked");
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

@@ -59,7 +59,12 @@ export interface PublicProbe {
  */
 export function redactSecrets(text: string): string {
   return text
+    .replace(/Authorization:\s*(?:Bearer|token)\s+[^\s"']+/gi, (m) => {
+      const colonIdx = m.indexOf(":");
+      return `${m.slice(0, colonIdx + 1)} [REDACTED]`;
+    })
     .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer [REDACTED]")
+    .replace(/(https?:\/\/)[^/\s:@]+:[^/\s@]+@/gi, "$1[REDACTED]@")
     .replace(/github_pat_[A-Za-z0-9_]{10,}/g, "[REDACTED]")
     .replace(/\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{10,}\b/g, "[REDACTED]");
 }
@@ -191,11 +196,32 @@ async function readBodyWithCap(response: Response, maxBytes: number): Promise<Re
     }
   }
 
-  const buf = Buffer.from(await response.arrayBuffer());
-  if (buf.byteLength > maxBytes) {
-    return tooLarge;
+  if (!response.body) {
+    const buf = Buffer.from(await response.arrayBuffer());
+    if (buf.byteLength > maxBytes) {
+      return tooLarge;
+    }
+    return { ok: true, value: buf.toString("utf8") };
   }
-  return { ok: true, value: buf.toString("utf8") };
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        return tooLarge;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return { ok: true, value: Buffer.concat(chunks, total).toString("utf8") };
 }
 
 function mapHttpError(status: number, headers: Headers, bodyText: string): GitHubClientError {

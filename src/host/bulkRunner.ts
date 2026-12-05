@@ -80,13 +80,70 @@ export interface ExecuteBulkPlanOptions {
   readonly pushAfter: boolean;
   readonly stateStore: StateStore;
   readonly signal?: AbortSignal;
+  readonly pushTimeoutMs?: number;
   readonly onProgress?: (done: number, total: number, repoName: string, file: string) => void;
+}
+
+const DEFAULT_PUSH_TIMEOUT_MS = 60_000;
+
+function pushWithTimeout(
+  repo: Repository,
+  remote: string,
+  branch: string,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(new Error("Push cancelled."));
+  }
+  return new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(new Error("Push cancelled."));
+    };
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      signal?.removeEventListener("abort", onAbort);
+      reject(new Error(`Push timed out after ${String(timeoutMs)} ms.`));
+    }, timeoutMs);
+    signal?.addEventListener("abort", onAbort, { once: true });
+
+    Promise.resolve(repo.push(remote, branch, false)).then(
+      () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+        resolve();
+      },
+      (err: unknown) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+        reject(err instanceof Error ? err : new Error(String(err)));
+      },
+    );
+  });
 }
 
 export async function executeBulkPlan(
   options: ExecuteBulkPlanOptions,
 ): Promise<BulkRunResult> {
-  const { gitPath, plan, repoMap, pushAfter, stateStore, signal, onProgress } = options;
+  const {
+    gitPath,
+    plan,
+    repoMap,
+    pushAfter,
+    stateStore,
+    signal,
+    pushTimeoutMs = DEFAULT_PUSH_TIMEOUT_MS,
+    onProgress,
+  } = options;
   const runId = crypto.randomUUID();
   const total = plan.commits.length;
   let completed = 0;
@@ -249,7 +306,7 @@ export async function executeBulkPlan(
             : freshSnapshot.remotes[0];
           if (remote) {
             try {
-              await repo.push(remote, freshSnapshot.head.name, false);
+              await pushWithTimeout(repo, remote, freshSnapshot.head.name, pushTimeoutMs, signal);
               repoRecord = { ...repoRecord, pushed: true };
               await persist();
             } catch (err) {
@@ -348,14 +405,16 @@ export async function undoBulkRun(
           };
         }
 
-        const softRes = await runGit(gitPath, ["reset", "--soft", repoRec.baseSha], {
-          cwd: repoRec.repoRoot,
-        });
-        if (!softRes.ok) {
+        const updateRefRes = await runGit(
+          gitPath,
+          ["update-ref", "-m", "GitFlux: undo bulk run", "HEAD", repoRec.baseSha, lastSha],
+          { cwd: repoRec.repoRoot },
+        );
+        if (!updateRefRes.ok) {
           return {
             ok: false,
-            code: "GIT_FAILED",
-            message: sanitizeStderr(softRes.stderr) || "git reset --soft failed.",
+            code: "UNDO_HEAD_MOVED",
+            message: `Cannot undo ${repoRec.repoName}: HEAD moved concurrently (${sanitizeStderr(updateRefRes.stderr) || "ref mismatch"}).`,
           };
         }
 

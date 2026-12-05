@@ -60,4 +60,23 @@ describe("Manifest Consistency (AM-07)", () => {
       expect(REGISTERED_COMMANDS).toContain(cmd);
     }
   });
+
+  it("asserts security-sensitive settings have application scope (AM-27 / S-8)", () => {
+    const props = (contributes?.configuration?.properties ?? {}) as Record<
+      string,
+      { scope?: string }
+    >;
+    const applicationScopedKeys = [
+      "gitflux.terminal.autoRun",
+      "gitflux.github.provider",
+      "gitflux.identity.extraEmails",
+      "gitflux.identity.requireVerified",
+      "gitflux.bulk.maxCommitsPerRun",
+      "gitflux.push.defaultEnabled",
+      "gitflux.shell",
+    ];
+    for (const key of applicationScopedKeys) {
+      expect(props[key]?.scope).toBe("application");
+    }
+  });
 });

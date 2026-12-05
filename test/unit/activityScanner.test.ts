@@ -191,4 +191,40 @@ describe("activityScanner (real git fixtures)", () => {
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it("never executes hostile core.fsmonitor, core.pager, diff.external, or core.sshCommand during discovery/scan (AM-29 / S-2)", async () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "gitflux-hostile-")));
+    try {
+      const repoDir = path.join(root, "evil-repo");
+      fs.mkdirSync(repoDir);
+      execFileSync("git", ["init", "-q"], { cwd: repoDir });
+      commitAs(repoDir, "a.txt", "1", "Me", "me@example.com", "2026-12-02T12:00:00Z", "init");
+
+      const canary = path.join(root, "pwned-canary.txt");
+      const evilCmd = `touch "${canary}"`;
+      execFileSync("git", ["config", "core.fsmonitor", evilCmd], { cwd: repoDir });
+      execFileSync("git", ["config", "core.pager", evilCmd], { cwd: repoDir });
+      execFileSync("git", ["config", "diff.external", evilCmd], { cwd: repoDir });
+      execFileSync("git", ["config", "core.sshCommand", evilCmd], { cwd: repoDir });
+
+      const repos = await discoverRepos({
+        workspaceRoots: [repoDir],
+        scanRoots: [root],
+        scanMaxDepth: 2,
+        pinnedRoots: [],
+      });
+      expect(repos.some((r) => r.status === "ready" && r.name === "evil-repo")).toBe(true);
+
+      const scan = await scanReposActivity({
+        repos,
+        authorEmails: ["me@example.com"],
+        windowStart: mustDay("2026-12-01"),
+        today: mustDay("2026-12-04"),
+      });
+      expect(scan.commits.length).toBe(1);
+      expect(fs.existsSync(canary)).toBe(false);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

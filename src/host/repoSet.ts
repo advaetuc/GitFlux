@@ -3,7 +3,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import type { RepoOrigin, Result, SkipReason } from "../core/types";
 import { normalizeFsPath } from "./repoState";
-import { runGit } from "./runner";
+import { READ_ONLY_GIT_FLAGS, runGit } from "./runner";
 import type { StateStore } from "./stateStore";
 
 const DEFAULT_MAX_DEPTH = 3;
@@ -149,7 +149,7 @@ async function resolveRepoEntry(
 
   const res = await runGit(
     gitPath,
-    ["-c", "core.fsmonitor=false", "rev-parse", "--git-common-dir"],
+    [...READ_ONLY_GIT_FLAGS, "rev-parse", "--git-common-dir"],
     {
       cwd: normRoot,
       timeoutMs: 5_000,
@@ -263,7 +263,7 @@ export async function addPinnedRepo(
   const norm = normalizeFsPath(folderPath);
   const res = await runGit(
     gitPath,
-    ["-c", "core.fsmonitor=false", "rev-parse", "--show-toplevel"],
+    [...READ_ONLY_GIT_FLAGS, "rev-parse", "--show-toplevel"],
     {
       cwd: norm,
       timeoutMs: 5_000,

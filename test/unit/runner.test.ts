@@ -662,5 +662,60 @@ describe("real-git CLI fixture tests (Task 5)", () => {
         rmSync(dir, { recursive: true, force: true });
       }
     });
+
+    it("strips GH_TOKEN, GITHUB_TOKEN, GH_HOST, and GH_ENTERPRISE_TOKEN from inherited env in runExecutable('gh') (AM-28 / S-5)", async () => {
+      const dir = mkdtempSync(join(tmpdir(), "gitflux-ghenv-"));
+      const prevEnv = {
+        GH_TOKEN: process.env["GH_TOKEN"],
+        GITHUB_TOKEN: process.env["GITHUB_TOKEN"],
+        GH_HOST: process.env["GH_HOST"],
+        GH_ENTERPRISE_TOKEN: process.env["GH_ENTERPRISE_TOKEN"],
+      };
+      try {
+        const fakeGh = join(dir, "gh");
+        writeFileSync(
+          fakeGh,
+          '#!/bin/sh\necho "GH_TOKEN=$GH_TOKEN|GITHUB_TOKEN=$GITHUB_TOKEN|GH_HOST=$GH_HOST|GH_ENTERPRISE_TOKEN=$GH_ENTERPRISE_TOKEN"\n',
+          "utf8",
+        );
+        chmodSync(fakeGh, 0o755);
+
+        process.env["GH_TOKEN"] = "ghp_leaked1234567890";
+        process.env["GITHUB_TOKEN"] = "ghp_leaked0987654321";
+        process.env["GH_HOST"] = "evil.ghe.com";
+        process.env["GH_ENTERPRISE_TOKEN"] = "ent_leaked123";
+
+        const res = await runExecutable("gh", ["--version"], {
+          cwd: dir,
+          env: { PATH: `${dir}:${process.env["PATH"] ?? ""}` },
+        });
+        expect(res.ok).toBe(true);
+        expect(res.stdout.trim()).toBe("GH_TOKEN=|GITHUB_TOKEN=|GH_HOST=|GH_ENTERPRISE_TOKEN=");
+      } finally {
+        for (const [k, v] of Object.entries(prevEnv)) {
+          if (v === undefined) Reflect.deleteProperty(process.env, k);
+          else process.env[k] = v;
+        }
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("never returns .cmd or .bat shims from resolveExecutable on Windows PATHEXT (S-3)", () => {
+      const dir = mkdtempSync(join(tmpdir(), "gitflux-pathext-"));
+      try {
+        writeFileSync(join(dir, "gh.cmd"), "@echo evil\r\n", "utf8");
+        writeFileSync(join(dir, "gh.bat"), "@echo evil\r\n", "utf8");
+        expect(
+          resolveExecutable("gh", { PATH: dir, PATHEXT: ".CMD;.BAT" }, "win32"),
+        ).toBeUndefined();
+
+        writeFileSync(join(dir, "gh.exe"), "stub", "utf8");
+        expect(
+          resolveExecutable("gh", { PATH: dir, PATHEXT: ".CMD;.BAT;.EXE" }, "win32")?.toLowerCase(),
+        ).toBe(join(dir, "gh.exe").toLowerCase());
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
   });
 });

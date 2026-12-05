@@ -584,4 +584,48 @@ describe("CommitPanelProvider webview handshake & debounce", () => {
     expect(mockUpdate).not.toHaveBeenCalledWith("gitflux.github.provider", expect.anything(), 2);
     provider.dispose();
   });
+
+  it("ignores unknown repoKey in activity.removeRepo and rejects unknown runId in bulk.undo (AM-26 / S-1)", async () => {
+    const { StateStore } = await import("../../src/host/stateStore");
+    const mockGit = createMockGit();
+    mockGetGitApi.mockResolvedValue(mockGit.gitApi);
+    const mementoMap = new Map<string, unknown>();
+    const store = new StateStore({
+      keys: () => Array.from(mementoMap.keys()),
+      get: ((k: string) => mementoMap.get(k)) as vscode.Memento["get"],
+      update: (k, v) => {
+        mementoMap.set(k, v);
+        return Promise.resolve();
+      },
+    });
+    await store.setPinnedRepos(["/known/pinned"]);
+    const setPinnedSpy = vi.spyOn(store, "setPinnedRepos");
+
+    const provider = new CommitPanelProvider(
+      vscode.Uri.file("/ext"),
+      vscode.window.createOutputChannel("test"),
+      { stateStore: store, globalStoragePath: "/tmp" },
+    );
+    const mockView = createMockWebviewView();
+    await provider.resolveWebviewView(
+      mockView.view as unknown as vscode.WebviewView,
+      {} as unknown as vscode.WebviewViewResolveContext,
+      {} as unknown as vscode.CancellationToken,
+    );
+    await mockView.sendMessage({ type: "ready", protocolVersion: 2 });
+
+    await mockView.sendMessage({ type: "activity.removeRepo", repoKey: "/unknown/repo" });
+    expect(setPinnedSpy).not.toHaveBeenCalled();
+
+    mockView.messages.length = 0;
+    await mockView.sendMessage({ type: "bulk.undo", runId: "nonexistent-run-id" });
+    expect(mockView.messages).toContainEqual({
+      type: "bulk.undoResult",
+      ok: false,
+      runId: "nonexistent-run-id",
+      message: "Unknown bulk run ID.",
+    });
+
+    provider.dispose();
+  });
 });

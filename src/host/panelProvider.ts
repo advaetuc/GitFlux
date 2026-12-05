@@ -755,11 +755,20 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
 
       case "bulk.undo": {
         if (!this.v2Deps?.stateStore) return;
-        const gitApiLocal = this.gitApi ?? (await getGitApi());
         const records = readBulkRunRecords(this.v2Deps.stateStore);
         const target = records.find((r) => r.runId === msg.runId);
+        if (!target) {
+          this.postMessage({
+            type: "bulk.undoResult",
+            ok: false,
+            runId: msg.runId,
+            message: "Unknown bulk run ID.",
+          });
+          break;
+        }
+        const gitApiLocal = this.gitApi ?? (await getGitApi());
         const repoMap = new Map<string, Repository>();
-        if (gitApiLocal && target) {
+        if (gitApiLocal) {
           for (const rec of target.repos) {
             const opened = await openExternalRepository(gitApiLocal, rec.repoRoot);
             if (opened) repoMap.set(rec.repoKey, opened);
@@ -818,8 +827,11 @@ export class CommitPanelProvider implements vscode.WebviewViewProvider, vscode.D
       case "activity.removeRepo": {
         if (this.v2Deps?.stateStore) {
           const target = this.lastActivityData?.repos.find((r) => r.repoKey === msg.repoKey);
-          const dropSet = new Set([msg.repoKey, ...(target ? [target.rootPath] : [])]);
           const existing = this.v2Deps.stateStore.getPinnedRepos();
+          if (!target && !existing.includes(msg.repoKey)) {
+            break;
+          }
+          const dropSet = new Set([msg.repoKey, ...(target ? [target.rootPath] : [])]);
           await this.v2Deps.stateStore.setPinnedRepos(
             existing.filter((p) => !dropSet.has(p)),
           );

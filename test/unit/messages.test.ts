@@ -216,4 +216,55 @@ describe("isWebviewToHost (§7.2)", () => {
       }),
     ).toBe(false);
   });
+
+  it("rejects hostile/malformed payloads across every WebviewToHost variant (AM-26 / S-1)", () => {
+    const longStr = "x".repeat(500);
+    const over4k = "x".repeat(4097);
+    const protoObj = JSON.parse('{"__proto__":{"polluted":true}}') as Record<string, unknown>;
+    const hostilePayloads: unknown[] = [
+      null,
+      undefined,
+      "ready",
+      123,
+      { type: "unknown.variant" },
+      { type: "ready", protocolVersion: "2" },
+      { type: "ready", protocolVersion: 2.5 },
+      { type: "ready", token: "ghp_secret" },
+      { type: "selectRepo", repoId: 123 },
+      { type: "selectRepo", repoId: longStr },
+      { type: "initRepository", token: "ghp_secret" },
+      { type: "cancel", requestId: 123 },
+      { type: "cancel", requestId: longStr },
+      { type: "copy", requestId: "req-1", draft: null },
+      { type: "sendToTerminal", requestId: "req-1", draft: protoObj },
+      { type: "run", requestId: "", draft: {} },
+      { type: "amendHead", requestId: "req-1", draft: "bad" },
+      { type: "tab", tab: "admin" },
+      { type: "identity.refresh", token: "ghp_secret" },
+      { type: "identity.setToken", token: "ghp_secret" },
+      { type: "identity.clearToken", token: "ghp_secret" },
+      { type: "identity.publicProbe", token: "ghp_secret" },
+      { type: "identity.signIn", forceNew: "yes" },
+      { type: "identity.useProvider", provider: "evil" },
+      { type: "identity.confirm", confirmed: "yes" },
+      { type: "identity.confirm", confirmed: true, claimedLogin: "bad login!" },
+      { type: "activity.refresh", token: "ghp_secret" },
+      { type: "activity.checkEligibility", token: "ghp_secret" },
+      { type: "activity.addRepo", token: "ghp_secret" },
+      { type: "activity.removeRepo", repoKey: "" },
+      { type: "activity.removeRepo", repoKey: over4k },
+      { type: "bulk.load", token: "ghp_secret" },
+      { type: "bulk.preview", draft: { type: "bad" } },
+      { type: "bulk.preview", draft: protoObj },
+      { type: "bulk.run", requestId: "req-1", draft: null, expectedPlanHash: "abc" },
+      { type: "bulk.run", requestId: "req-1", draft: {}, expectedPlanHash: "" },
+      { type: "bulk.undo", runId: "" },
+      { type: "bulk.undo", runId: longStr },
+      { type: "bulk.cancel", requestId: 123 },
+      { type: "bulk.cancel", requestId: longStr },
+    ];
+    for (const payload of hostilePayloads) {
+      expect(isWebviewToHost(payload)).toBe(false);
+    }
+  });
 });
