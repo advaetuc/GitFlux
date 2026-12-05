@@ -18,13 +18,13 @@ You are an autonomous AI coding agent assigned to work on the GitFlux codebase l
 Before proposing or making any changes, read these authoritative documents:
 1. `AGENTS.md` (Root operating manual, 11 architectural fitness rules, critical gotchas)
 2. `docs/AGENT_CONTEXT.md` (Project history, completed phase inventory, canonical document map)
-3. `docs/amendments.md` (Ratified amendments AM-01 to AM-25)
+3. `docs/amendments.md` (Ratified amendments AM-01 to AM-32)
 4. `docs/blueprint.md` and `docs/blueprint-v2.md` (Technical architecture blueprints — READ-ONLY, NEVER EDIT)
 
 ### 3. Strict 4-Layer Architectural Boundaries
 GitFlux enforces hard separation between four distinct layers:
 1. **Entry Points:** VS Code UI menus (`explorer/context`, `scm/resourceState/context`, Command Palette, and SCM View panel).
-2. **Extension Host (Node 20):** (`src/host/`) `dist/extension.js` **≤ 100 KB**. Manages VS Code APIs, 250ms debounced repository snapshots, webview handshake (`PROTOCOL_VERSION = 2`), GitHub client (`githubClient.ts` only for `fetch`/HTTP, Rule 7), auth (`githubAuth.ts` only for `vscode.authentication`/`.secrets`, Rule 8), repo discovery (`repoSet.ts` only for `readdir`/`lstat`, Rule 9), and git/gh execution (`runner.ts`, Rule 10).
+2. **Extension Host (Node 20):** (`src/host/`) `dist/extension.js` **≤ 120 KB (AM-31)**. Manages VS Code APIs, 250ms debounced repository snapshots, webview handshake (`PROTOCOL_VERSION = 2`), GitHub client (`githubClient.ts` only for `fetch`/HTTP, Rule 7), auth (`githubAuth.ts` only for `vscode.authentication`/`.secrets`, Rule 8), repo discovery (`repoSet.ts` only for `readdir`/`lstat`, Rule 9), and git/gh execution (`runner.ts`, Rule 10).
 3. **Pure Core (Zero-Dep):** (`src/core/`) Pure TypeScript business logic. Must NEVER import `vscode` or Node built-ins (Rules 1, 2, 11). Line coverage must remain ≥ 95%.
 4. **Preact Webview (≤ 24 KB gzip):** (`src/webview/`) Sandboxed UI compiled with Preact and Codicons (≤ 24 KB gzip). Must NEVER import `vscode` or use `innerHTML`, `outerHTML`, `eval`, or inline `style` attributes (Rules 3, 6).
 

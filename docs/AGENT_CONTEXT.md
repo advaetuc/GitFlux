@@ -16,7 +16,7 @@ GitFlux is a high-reliability, zero-runtime-dependency VS Code extension that en
 - **CI / Matrix Health:** 100% green workflows across Ubuntu Linux, macOS, and Windows.
 - **Test Metrics:** 628 passed | 36 skipped across 43 test files (including 90 executed shell-matrix hostile vector tests).
 - **Coverage:** **99.48%** line coverage across `src/core/**` (enforced minimum: 95%).
-- **Bundle Footprint:** `dist/extension.js` (102,282 bytes / 99.88 KB, budget `≤ 100 KB`), `dist/webview/main.js` (68,870 bytes raw / 67.26 KB, 22,287 bytes gzip / 21.76 KiB, budget `≤ 24 KB`).
+- **Bundle Footprint:** `dist/extension.js` (102,282 bytes / 99.88 KB, budget `≤ 120 KB` per AM-31), `dist/webview/main.js` (68,870 bytes raw / 67.26 KB, 22,287 bytes gzip / 21.76 KiB, budget `≤ 24 KB`).
 - **Runtime Dependencies:** Zero (`dependencies: {}`).
 
 ---
@@ -78,7 +78,7 @@ The repository maintains an authoritative set of markdown records under `docs/`:
 | `docs/blueprint.md` | Primary Architecture (Read-Only) | Technical source of truth. Must **never** be edited directly. |
 | `docs/blueprint-v2.md` | Feature Blueprint v2 (Read-Only) | Validated v2 feature architecture (Identity Check, Activity Map, Backlog Spread). |
 | `docs/blueprint-v3.md` | Hardening Blueprint v3 (Read-Only) | Ratified v0.4.1 hardening and polish plan (AM-26 through AM-32). |
-| `docs/amendments.md` | Ratified Amendments | Overrules blueprint where conflicts exist (AM-01 through AM-25). |
+| `docs/amendments.md` | Ratified Amendments | Overrules blueprint where conflicts exist (AM-01 through AM-32). |
 | `docs/deviations.md` | Formal Deviations | Documents deliberate deviations from the initial blueprint. |
 | `docs/spikes.md` | Spikes Record | Runtime observation notes from proof-of-concept spikes S1–S14. |
 | `docs/identity.md` | Identity Resolution | Identity tokens, publisher configuration, and package metadata. |

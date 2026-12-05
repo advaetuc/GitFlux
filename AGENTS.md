@@ -18,7 +18,7 @@ GitFlux/
 │   ├── blueprint.md               # Finalized Technical Architecture Blueprint (READ-ONLY)
 │   ├── blueprint-v2.md            # Validated v2 Feature Blueprint (READ-ONLY)
 │   ├── blueprint-v3.md            # Ratified v0.4.1 Hardening & Polish Blueprint (READ-ONLY)
-│   ├── amendments.md              # Ratified architectural amendments (AM-01 through AM-25)
+│   ├── amendments.md              # Ratified architectural amendments (AM-01 through AM-32)
 │   ├── baseline-v0.3.x.md         # Pre-v2 baseline metrics snapshot
 │   ├── baseline-v0.4.0.md         # v0.4.0 baseline metrics snapshot
 │   ├── deviations.md              # Formal deviation register (if any)
@@ -96,7 +96,7 @@ Always use these exact scripts. Do not introduce alternative build steps:
 
 | Command | Purpose | Success Criteria |
 | :--- | :--- | :--- |
-| `npm run build` | Compiles extension and webview via `esbuild.mjs` | `dist/extension.js` **≤ 100 KB**, `dist/webview/main.js` **≤ 24 KB** gzip |
+| `npm run build` | Compiles extension and webview via `esbuild.mjs` | `dist/extension.js` **≤ 120 KB (AM-31)**, `dist/webview/main.js` **≤ 24 KB** gzip |
 | `npm run typecheck` | Validates TypeScript across Host, Webview, and Tests | Zero type errors across all tsconfigs |
 | `npm run lint` | Runs ESLint 9 flat config across `src/` and `test/` | Zero warnings and zero errors (`--max-warnings 0`) |
 | `npm test` | Runs full Vitest unit and fixture test suite | All 43 test files pass (628 passed, 36 skipped on macOS) |

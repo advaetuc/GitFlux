@@ -223,3 +223,33 @@ All v2 domain logic (`utcDay`, `seededRng`, `planHash`, `remoteUrl`, `instant`, 
 ### AM-25 Webview Bundle Budget & Protocol v2
 
 `PROTOCOL_VERSION` is bumped to `2` for Identity Check (`v0.4.0`). The Preact webview bundle gzip budget is `≤ 24 KB` (`24,576` bytes), `dist/extension.js` is `≤ 100 KB`, and the 12-file VSIX allowlist with zero runtime dependencies is preserved.
+
+---
+
+### AM-26 Host IPC Membership & Hardening (Ratified 2026-12-05)
+
+`isWebviewToHost` in `src/host/messages.ts` remains the single entry guard. Enforce known-set membership for `repoKey` in `activity.removeRepo` and `runId` in `bulk.undo`, and back every `WebviewToHost` variant with table-driven hostile tests.
+
+### AM-27 Settings Scope Hardening (Ratified 2026-12-05)
+
+Set `gitflux.push.defaultEnabled` and `gitflux.shell` to `"scope": "application"` in `package.json`. Assert all security-sensitive scopes in `test/unit/manifest.test.ts`.
+
+### AM-28 `gh` Child-Process Env Allowlist (Ratified 2026-12-05)
+
+`runExecutable("gh", ...)` passes only allowlisted env vars (`PATH`, `HOME`, `USERPROFILE`, `XDG_CONFIG_HOME`, `APPDATA`, `LOCALAPPDATA`, `LANG`, `LC_*`, `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, `http_proxy`, `https_proxy`, `no_proxy`, `TMPDIR`, `TEMP`, `TMP`) plus `GIT_TERMINAL_PROMPT=0` and `LC_MESSAGES=C`. Never inherits `GH_HOST`, `GH_TOKEN`, `GITHUB_TOKEN`, or `GH_ENTERPRISE_TOKEN`.
+
+### AM-29 Untrusted-Repo Read Hardening (Ratified 2026-12-05)
+
+All scan/discovery git calls (`repoSet.ts`, `activityScanner.ts`) pass `-c core.fsmonitor=false -c core.pager=cat -c diff.external= -c core.sshCommand=false -c protocol.ext.allow=never` with `GIT_OPTIONAL_LOCKS=0`. Verified by a hostile-config fixture repo canary test. Never set `GIT_CONFIG_GLOBAL=/dev/null` (global `user.email` must remain readable).
+
+### AM-30 Atomic Undo Guard (Ratified 2026-12-05)
+
+`undoBulkRun` uses atomic compare-and-swap `git update-ref -m "GitFlux: undo bulk run" HEAD <baseSha> <lastSha>` instead of `git reset --soft <baseSha>`, preceded by remote-containment check (`branch -r --contains <oldestSha>`) and followed by literal NUL pathspec index reset. Refuses with `UNDO_HEAD_MOVED` or `UNDO_PUBLISHED` without mutating index or worktree.
+
+### AM-31 Host Bundle Budget Adjustment (Ratified 2026-12-05)
+
+Raise the host bundle cap in `test/unit/phase3Gate.test.ts` and `AGENTS.md` from `100 KB` (`102,400` B) to **`120 KB` (`122,880` B)** because `dist/extension.js` is already minified with `legalComments: "none"` at `102,282` B. Webview gzip budget stays `24 KB` (`24,576` B).
+
+### AM-32 Webview Accessibility & Visual Baseline (Ratified 2026-12-05)
+
+`TabBar` moves DOM `.focus()` on `ArrowLeft`/`ArrowRight`/`Home`/`End`, wires `aria-controls` + `role="tabpanel"` in `App.tsx`; `ActivityGrid` adds a compact legend, today marker class, and non-color marker/pattern cue in `Differences` mode — strictly CSS classes and `--vscode-*` variables (zero inline `style=`, zero `innerHTML`).
