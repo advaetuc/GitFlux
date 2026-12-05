@@ -116,7 +116,7 @@ code --install-extension advaetuc.gitflux
 ### Manual VSIX Installation
 Download the latest `.vsix` release from GitHub Releases and install via:
 ```bash
-code --install-extension gitflux-0.4.0.vsix
+code --install-extension gitflux-0.4.1.vsix
 ```
 
 ---
@@ -127,10 +127,10 @@ Customize GitFlux behavior in your VS Code User or Workspace Settings (`settings
 
 | Setting Key | Type | Default | Description |
 | :--- | :---: | :---: | :--- |
-| `gitflux.shell` | `string` | `"auto"` | Preferred shell dialect for **Copy** and **Send to Terminal** (`auto`, `bash`, `zsh`, `sh`, `fish`, `pwsh`, `powershell`, `cmd`). `auto` detects your default terminal profile. |
+| `gitflux.shell` | `string` | `"auto"` | Preferred shell dialect for **Copy** and **Send to Terminal** (`auto`, `bash`, `zsh`, `sh`, `fish`, `pwsh`, `powershell`, `cmd`). `auto` detects your default terminal profile. *Application-scoped.* |
 | `gitflux.workingHours.start` | `string` | `"09:30"` | Start time for **Randomize within working hours** (24-hour `HH:MM`). |
 | `gitflux.workingHours.end` | `string` | `"18:30"` | End time for **Randomize within working hours** (24-hour `HH:MM`). |
-| `gitflux.push.defaultEnabled` | `boolean` | `false` | Whether the **Push after commit** checkbox starts checked by default. |
+| `gitflux.push.defaultEnabled` | `boolean` | `false` | Whether the **Push after commit** checkbox starts checked by default. *Application-scoped.* |
 | `gitflux.terminal.autoRun` | `boolean` | `false` | Automatically press Enter after **Send to Terminal**. *Application-scoped* so malicious repository `.vscode/settings.json` files cannot enable it. |
 | `gitflux.github.provider` | `string` | `"auto"` | Authentication provider for Identity Check and Activity Map (`auto`, `vscode`, `ghcli`, `pat`, `off`). *Application-scoped*. |
 | `gitflux.identity.extraEmails` | `string[]` | `[]` | Additional email addresses treated as yours in Identity Check and Activity Map. *Application-scoped*. |

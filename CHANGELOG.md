@@ -2,6 +2,25 @@
 
 All notable changes to **GitFlux** are documented in this file.
 
+## [0.4.1] - 2026-12-05
+
+### Security
+- Enforced host IPC known-set membership for `activity.removeRepo` and `bulk.undo` alongside table-driven hostile payload validation across all `WebviewToHost` variants (AM-26).
+- Scoped `gitflux.push.defaultEnabled` and `gitflux.shell` to `"application"` in `package.json` so workspace settings cannot override them (AM-27).
+- Applied a strict environment variable allowlist to `runExecutable("gh", ...)` so `GH_TOKEN`, `GITHUB_TOKEN`, `GH_HOST`, and `GH_ENTERPRISE_TOKEN` are never inherited from the parent environment (AM-28).
+- Added read-only `-c` overrides (`core.fsmonitor=false`, `core.pager=cat`, `diff.external=`, `core.sshCommand=false`, `protocol.ext.allow=never`) to all repository discovery and activity scanning Git invocations (AM-29).
+- Rejected `.cmd` and `.bat` batch shims in `resolveExecutable` on Windows `PATHEXT` (S-3).
+- Replaced `response.arrayBuffer()` with incremental streaming byte-cap enforcement in `readBodyWithCap` and extended `redactSecrets` to mask `Authorization` headers and URL-embedded credentials (S-6, S-7).
+- Switched `undoBulkRun` to atomic compare-and-swap `git update-ref -m "GitFlux: undo bulk run" HEAD <baseSha> <lastSha>` (AM-30).
+- Added a 60 s timeout and `AbortSignal` race around `repo.push` in `executeBulkPlan` so hanging credential prompts release the repository mutex cleanly (S-10).
+- Pinned all GitHub Actions in `.github/workflows/ci.yml` and `.github/workflows/publish.yml` to full commit SHAs (S-11).
+
+### Accessibility & UX
+- Added `TabBar` keyboard focus movement (`ArrowLeft`/`ArrowRight`/`Home`/`End`) with `aria-controls` and `role="tabpanel"` wiring in `App.tsx`, Activity heatmap legend (`Less`–`More` and `Differences` swatches), `act-cell--today` marker, non-color border-style cues in `Differences` mode, and empty-state guidance in `ActivityTab` and `BulkTab` (AM-32).
+
+### Docs & Maintenance
+- Synced `AGENTS.md`, `docs/AGENT_CONTEXT.md`, `docs/baseline-v0.4.0.md`, `DEV-7`, and `AM-26`–`AM-32` (including the `120 KB` host bundle budget AM-31), and enforced global-only updates for `gitflux.github.provider` (S-9).
+
 ## [0.4.0] - 2026-12-04
 
 ### Added

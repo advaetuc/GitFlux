@@ -2,7 +2,7 @@
 
 > **Last Updated:** December 2026  
 > **Extension ID:** `advaetuc.gitflux`  
-> **Version:** `0.4.0` (v2 Phases 6–10 Complete; v0.4.1 hardening blueprint ratified)  
+> **Version:** `0.4.1` (Hardening & Accessibility Polish Complete; ready for owner release tag)  
 > **Marketplace:** [https://marketplace.visualstudio.com/items?itemName=advaetuc.gitflux](https://marketplace.visualstudio.com/items?itemName=advaetuc.gitflux)  
 > **Repository:** [https://github.com/advaetuc/GitFlux](https://github.com/advaetuc/GitFlux)
 
@@ -14,9 +14,9 @@ GitFlux is a high-reliability, zero-runtime-dependency VS Code extension that en
 
 - **Current State:** Phases 0–10 implemented and verified (`PROTOCOL_VERSION = 2`, 12-file VSIX allowlist).
 - **CI / Matrix Health:** 100% green workflows across Ubuntu Linux, macOS, and Windows.
-- **Test Metrics:** 628 passed | 36 skipped across 43 test files (including 90 executed shell-matrix hostile vector tests).
+- **Test Metrics:** 640 passed | 36 skipped across 43 test files (including 90 executed shell-matrix hostile vector tests).
 - **Coverage:** **99.48%** line coverage across `src/core/**` (enforced minimum: 95%).
-- **Bundle Footprint:** `dist/extension.js` (102,282 bytes / 99.88 KB, budget `≤ 120 KB` per AM-31), `dist/webview/main.js` (68,870 bytes raw / 67.26 KB, 22,287 bytes gzip / 21.76 KiB, budget `≤ 24 KB`).
+- **Bundle Footprint:** `dist/extension.js` (104,224 bytes / 101.78 KB, budget `≤ 120 KB` per AM-31), `dist/webview/main.js` (70,629 bytes raw / 68.97 KB, 22,673 bytes gzip / 22.14 KiB, budget `≤ 24 KB`).
 - **Runtime Dependencies:** Zero (`dependencies: {}`).
 
 ---

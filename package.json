@@ -2,7 +2,7 @@
   "name": "gitflux",
   "displayName": "GitFlux",
   "description": "Stage selected files, verify GitHub commit identity, view multi-repo UTC activity maps, and commit or spread backlogs with custom dates.",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "publisher": "advaetuc",
   "icon": "resources/icon.png",
   "galleryBanner": {
