@@ -113,7 +113,9 @@ export function BulkTab({
           </button>
         </div>
         {repos.length === 0 ? (
-          <div class="identity-muted">No changed files found in open or discovered repos.</div>
+          <div class="identity-muted">
+            No changed files found in open or discovered repos. Edit or save files, or add a repository in the Activity tab.
+          </div>
         ) : (
           repos.map((repo) => {
             const sel = selectedByRepo[repo.repoKey] ?? [];

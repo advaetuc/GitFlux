@@ -1,3 +1,4 @@
+import { useRef } from "preact/hooks";
 import type { Tab } from "../../shared/protocol";
 
 interface TabBarProps {
@@ -13,13 +14,25 @@ const TABS: readonly { readonly id: Tab; readonly label: string }[] = [
 ];
 
 export function TabBar({ activeTab, onSelectTab }: TabBarProps) {
+  const btnRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
   const handleKeyDown = (e: KeyboardEvent, idx: number) => {
-    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+    let nextIdx: number | undefined;
+    if (e.key === "ArrowRight") {
+      nextIdx = (idx + 1) % TABS.length;
+    } else if (e.key === "ArrowLeft") {
+      nextIdx = (idx - 1 + TABS.length) % TABS.length;
+    } else if (e.key === "Home") {
+      nextIdx = 0;
+    } else if (e.key === "End") {
+      nextIdx = TABS.length - 1;
+    }
+    if (nextIdx !== undefined) {
       e.preventDefault();
-      const nextIdx = (idx + (e.key === "ArrowRight" ? 1 : -1) + TABS.length) % TABS.length;
       const next = TABS[nextIdx];
       if (next) {
         onSelectTab(next.id);
+        btnRefs.current[nextIdx]?.focus();
       }
     }
   };
@@ -31,9 +44,14 @@ export function TabBar({ activeTab, onSelectTab }: TabBarProps) {
         return (
           <button
             key={t.id}
+            ref={(el) => {
+              btnRefs.current[idx] = el;
+            }}
+            id={`tab-${t.id}`}
             type="button"
             role="tab"
             aria-selected={selected}
+            aria-controls={`panel-${t.id}`}
             tabIndex={selected ? 0 : -1}
             class={`tab-btn${selected ? " tab-btn--active" : ""}`}
             onClick={() => {

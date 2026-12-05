@@ -245,6 +245,11 @@ export function App() {
       />
 
       <TabErrorBoundary key={state.activeTab}>
+        <div
+          role="tabpanel"
+          id={`panel-${state.activeTab}`}
+          aria-labelledby={`tab-${state.activeTab}`}
+        >
       {state.activeTab === "identity" ? (
         <IdentityTab report={state.identityReport} />
       ) : state.activeTab === "bulk" ? (
@@ -427,6 +432,7 @@ export function App() {
       />
         </>
       )}
+        </div>
       </TabErrorBoundary>
     </div>
   );

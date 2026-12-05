@@ -127,6 +127,11 @@ export function ActivityTab({ data, progress, error, onUseDate, onPlanBulk }: Ac
             </button>
           )}
         </div>
+        {readyRepos.length === 0 && (
+          <div class="identity-muted">
+            No repositories scanned yet. Open a workspace folder, configure scan roots, or click Add Repo.
+          </div>
+        )}
         {showSkipped && skippedRepos.length > 0 && (
           <ul class="identity-checklist">
             {skippedRepos.map((r) => (
@@ -240,6 +245,39 @@ export function ActivityTab({ data, progress, error, onUseDate, onPlanBulk }: Ac
             setSelectedDay(d);
           }}
         />
+
+        <div class="activity-legend" aria-label="Activity legend">
+          {sourceMode === "diff" ? (
+            <>
+              <span class="activity-legend-item">
+                <span class="act-cell act-cell--diff-both activity-legend-swatch" aria-hidden="true" />
+                Both
+              </span>
+              <span class="activity-legend-item">
+                <span class="act-cell act-cell--diff-counted activity-legend-swatch" aria-hidden="true" />
+                Counted
+              </span>
+              <span class="activity-legend-item">
+                <span class="act-cell act-cell--diff-pending activity-legend-swatch" aria-hidden="true" />
+                Pending
+              </span>
+              <span class="activity-legend-item">
+                <span class="act-cell act-cell--diff-gh activity-legend-swatch" aria-hidden="true" />
+                GitHub
+              </span>
+            </>
+          ) : (
+            <>
+              <span>Less</span>
+              <span class="act-cell act-cell--l0 activity-legend-swatch" aria-hidden="true" />
+              <span class="act-cell act-cell--l1 activity-legend-swatch" aria-hidden="true" />
+              <span class="act-cell act-cell--l2 activity-legend-swatch" aria-hidden="true" />
+              <span class="act-cell act-cell--l3 activity-legend-swatch" aria-hidden="true" />
+              <span class="act-cell act-cell--l4 activity-legend-swatch" aria-hidden="true" />
+              <span>More</span>
+            </>
+          )}
+        </div>
 
         <div class="identity-muted">
           Days are UTC, like GitHub. GitHub also counts issues, pull requests and reviews; local

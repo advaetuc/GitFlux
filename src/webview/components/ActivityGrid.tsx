@@ -92,7 +92,8 @@ export function ActivityGrid({
           }
 
           const isSelected = selectedDay === day;
-          const ariaLabel = `${day}: ${String(counted)} counted, ${String(pending)} pending${
+          const isToday = day === today;
+          const ariaLabel = `${day}${isToday ? " (Today)" : ""}: ${String(counted)} counted, ${String(pending)} pending${
             githubAvailable ? `, ${String(gh)} GitHub` : ""
           }`;
 
@@ -103,7 +104,7 @@ export function ActivityGrid({
                 btnRefs.current[index] = el;
               }}
               type="button"
-              class={`act-cell ${levelClass}${isSelected ? " act-cell--selected" : ""}`}
+              class={`act-cell ${levelClass}${isToday ? " act-cell--today" : ""}${isSelected ? " act-cell--selected" : ""}`}
               aria-label={ariaLabel}
               title={ariaLabel}
               onClick={() => {
