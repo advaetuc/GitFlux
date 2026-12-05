@@ -282,11 +282,8 @@ export function resolveExecutable(
     platform === "win32"
       ? (env["PATHEXT"] ?? ".EXE;.COM")
           .split(";")
-          .map((e) => e.trim())
-          .filter((e) => {
-            const lower = e.toLowerCase();
-            return Boolean(lower) && lower !== ".cmd" && lower !== ".bat";
-          })
+          .map((e) => e.trim().toLowerCase())
+          .filter((e) => Boolean(e) && e !== ".cmd" && e !== ".bat")
       : [""];
 
   for (const rawEntry of entries) {
